@@ -28,6 +28,7 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->authGuard('central_web')
             ->colors([
                 'primary' => Color::Amber,
             ])

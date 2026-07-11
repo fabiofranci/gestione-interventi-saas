@@ -13,8 +13,8 @@ class TenantManager
 
     public function initialize(Tenant $tenant): void
     {
-        $this->database->purge('tenant');
         config(['database.connections.tenant.database' => $tenant->database_name]);
+        $this->database->purge('tenant');
         $this->database->reconnect('tenant');
 
         $this->tenant = $tenant;
