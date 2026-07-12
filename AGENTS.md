@@ -60,6 +60,7 @@ Sono già presenti:
 - pannello Filament centrale e pannello Filament tenant;
 - utenti tenant, operatori, clienti e cantieri;
 - interventi, calendario e dashboard;
+- interventi multi-operatore con caposquadra e squadra molti-a-molti;
 - `AttendancePoint`, `AttendanceRecord`, `AttendanceScan` e `OperatorDevice`;
 - acquisizione GPS e calcolo distanza;
 - anomalie strutturate e rettifiche amministrative non distruttive;
@@ -90,6 +91,31 @@ Route operatore:
 /t/{tenant}/operatore/interventi
 /t/{tenant}/operatore/interventi/{intervention}
 ```
+
+## Squadre e interventi multi-operatore
+
+Un intervento può essere assegnato a più operatori tramite la pivot tenant `intervention_operator`. Il campo `interventions.operator_id` resta disponibile come operatore principale o caposquadra per compatibilità e deve coincidere con l’unico membro della pivot marcato `is_leader`.
+
+Ruoli supportati:
+
+```text
+leader
+member
+support
+```
+
+Il caposquadra deve essere incluso nella pivot. La sincronizzazione della squadra deve avvenire esplicitamente e in transazione tramite `InterventionTeamService`; non usare observer impliciti.
+
+Ogni operatore timbra esclusivamente per sé. Non implementare timbrature collettive e non consentire al caposquadra di timbrare per gli altri membri.
+
+La PWA e il dataset offline includono un intervento quando l’operatore è il responsabile principale oppure un membro della pivot. Gli eventi online e offline, i controlli start/end e le anomalie restano personali per operatore.
+
+Policy stato intervento per la demo:
+
+- il primo start valido porta l’intervento in `in_progress`;
+- gli start e gli end dei membri sono presenze individuali;
+- il primo end non completa l’intervento per tutta la squadra;
+- il completamento complessivo resta un’azione amministrativa/manuale esplicita.
 
 ## Ordine critico dei middleware tenant
 

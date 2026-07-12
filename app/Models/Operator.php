@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -26,6 +27,16 @@ class Operator extends Model
     public function interventions(): HasMany
     {
         return $this->hasMany(Intervention::class);
+    }
+
+    public function teamInterventions(): BelongsToMany
+    {
+        return $this->belongsToMany(Intervention::class, 'intervention_operator')->withPivot(['role', 'is_leader', 'assigned_at', 'notes'])->withTimestamps();
+    }
+
+    public function hasInterventionAssignment(Intervention $intervention): bool
+    {
+        return $intervention->operator_id === $this->id || $this->teamInterventions()->whereKey($intervention->id)->exists();
     }
 
     public function attendanceRecords(): HasMany

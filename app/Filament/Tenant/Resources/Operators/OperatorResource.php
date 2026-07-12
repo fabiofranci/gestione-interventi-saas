@@ -76,6 +76,8 @@ class OperatorResource extends Resource
                 TextColumn::make('tenantUser.email')->label('Email accesso')->placeholder('Non configurata'),
                 TextColumn::make('tenant_user_id')->label('Accesso')->badge()->formatStateUsing(fn ($state): string => $state ? 'Accesso configurato' : 'Accesso mancante')->color(fn ($state): string => $state ? 'success' : 'danger'),
                 TextColumn::make('phone')->label('Telefono'),
+                TextColumn::make('interventions_count')->label('Responsabile')->counts('interventions'),
+                TextColumn::make('team_interventions_count')->label('In squadra')->counts('teamInterventions'),
                 IconColumn::make('active')->label('Attivo')->boolean(),
                 TextColumn::make('created_at')->label('Creato il')->dateTime('d/m/Y H:i')->sortable()->toggleable(),
             ])

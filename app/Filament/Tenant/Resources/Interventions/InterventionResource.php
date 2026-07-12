@@ -7,11 +7,13 @@ use App\Enums\InterventionStatus;
 use App\Filament\Tenant\Resources\Interventions\Pages\CreateIntervention;
 use App\Filament\Tenant\Resources\Interventions\Pages\EditIntervention;
 use App\Filament\Tenant\Resources\Interventions\Pages\ListInterventions;
+use App\Filament\Tenant\Resources\Interventions\RelationManagers\TeamMembersRelationManager;
 use App\Models\Client;
 use App\Models\Intervention;
 use App\Models\Operator;
 use App\Models\Site;
 use App\Services\InterventionService;
+use App\Services\InterventionTeamService;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -60,10 +62,13 @@ class InterventionResource extends Resource
                 TextInput::make('title')->label('Titolo')->required()->maxLength(255),
                 Select::make('client_filter')->label('Cliente')->options(fn () => Client::query()->orderBy('company_name')->pluck('company_name', 'id'))->live()->dehydrated(false),
                 Select::make('site_id')->label('Cantiere')->options(fn (Get $get) => Site::query()->active()->when($get('client_filter'), fn (Builder $query, $client) => $query->where('client_id', $client))->orderBy('name')->pluck('name', 'id'))->required()->searchable()->live(),
-                Select::make('operator_id')->label('Operatore')->options(fn () => Operator::query()->active()->orderBy('name')->pluck('name', 'id'))->searchable()->preload(),
                 Select::make('priority')->label('Priorità')->options(self::priorityOptions())->default(InterventionPriority::Normal->value)->required(),
                 Select::make('status')->label('Stato')->options(self::statusOptions())->disabled()->dehydrated()->default(InterventionStatus::Scheduled->value),
                 Textarea::make('description')->label('Descrizione')->columnSpanFull(),
+            ])->columns(2),
+            Section::make('Squadra')->description('Il caposquadra resta l’operatore principale per compatibilità.')->schema([
+                Select::make('operator_id')->label('Caposquadra / responsabile')->options(fn () => Operator::query()->active()->orderBy('name')->pluck('name', 'id'))->searchable()->preload()->live(),
+                Select::make('team_member_ids')->label('Membri della squadra')->multiple()->options(fn () => Operator::query()->active()->orderBy('name')->pluck('name', 'id'))->searchable()->preload()->dehydrated(false)->helperText('Il caposquadra viene incluso automaticamente. I membri sono salvati con ruolo member.'),
             ])->columns(2),
             Section::make('Programmazione')->schema([
                 DateTimePicker::make('scheduled_start')->label('Inizio programmato')->seconds(false)->required(),
@@ -88,7 +93,7 @@ class InterventionResource extends Resource
                 TextColumn::make('title')->label('Titolo')->searchable()->sortable(),
                 TextColumn::make('site.client.company_name')->label('Cliente')->searchable(),
                 TextColumn::make('site.name')->label('Cantiere')->searchable(),
-                TextColumn::make('operator.name')->label('Operatore')->placeholder('Non assegnato')->searchable(),
+                TextColumn::make('team_summary')->label('Squadra')->placeholder('Non assegnato'),
                 TextColumn::make('scheduled_start')->label('Inizio')->dateTime('d/m/Y H:i')->sortable(),
                 TextColumn::make('scheduled_end')->label('Fine')->dateTime('d/m/Y H:i')->sortable(),
                 TextColumn::make('scheduled_duration_minutes')->label('Durata')->suffix(' min'),
@@ -100,7 +105,7 @@ class InterventionResource extends Resource
             ->filters([
                 SelectFilter::make('status')->label('Stato')->options(self::statusOptions()),
                 SelectFilter::make('priority')->label('Priorità')->options(self::priorityOptions()),
-                SelectFilter::make('operator_id')->label('Operatore')->relationship('operator', 'name')->searchable()->preload(),
+                SelectFilter::make('assigned_operator')->label('Qualsiasi operatore assegnato')->options(fn () => Operator::query()->active()->orderBy('name')->pluck('name', 'id'))->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null, fn (Builder $query, $operator): Builder => $query->assignedTo((int) $operator)))->searchable()->preload(),
                 SelectFilter::make('site_id')->label('Cantiere')->relationship('site', 'name')->searchable()->preload(),
                 SelectFilter::make('client_id')->label('Cliente')->options(fn () => Client::orderBy('company_name')->pluck('company_name', 'id')->all())->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null, fn (Builder $query, $client): Builder => $query->whereHas('site', fn (Builder $site): Builder => $site->where('client_id', $client)))),
                 Filter::make('today')->label('Oggi')->query(fn (Builder $query): Builder => $query->today()),
@@ -122,6 +127,7 @@ class InterventionResource extends Resource
                     $copy->created_by = Filament::auth()->id();
                     $copy->updated_by = Filament::auth()->id();
                     $copy->save();
+                    app(InterventionTeamService::class)->syncTeam($copy, $record->leaderOperator, $record->teamOperators->mapWithKeys(fn (Operator $operator) => [$operator->id => ['role' => $operator->pivot->role, 'notes' => $operator->pivot->notes]])->all());
                 }),
                 DeleteAction::make()->label('Elimina'),
                 RestoreAction::make()->label('Ripristina'),
@@ -136,6 +142,11 @@ class InterventionResource extends Resource
             'create' => CreateIntervention::route('/create'),
             'edit' => EditIntervention::route('/{record}/edit'),
         ];
+    }
+
+    public static function getRelations(): array
+    {
+        return [TeamMembersRelationManager::class];
     }
 
     public static function getRecordRouteBindingEloquentQuery(): Builder

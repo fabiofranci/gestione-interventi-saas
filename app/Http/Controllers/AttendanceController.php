@@ -71,7 +71,7 @@ class AttendanceController extends Controller
         abort_unless($operator?->active, 403);
         $scan->update(['operator_id' => $operator->id, 'authenticated' => true, 'status' => 'authenticated']);
         $request->session()->put('attendance_scan_id', $scan->id);
-        $interventions = Intervention::query()->with('site.client')->where('site_id', $point->site_id)->where(fn ($q) => $q->where('operator_id', $operator->id)->orWhereNull('operator_id'))->whereDate('scheduled_start', today())->whereIn('status', [InterventionStatus::Scheduled->value, InterventionStatus::InProgress->value])->orderBy('scheduled_start')->get();
+        $interventions = Intervention::query()->with(['site.client', 'teamOperators'])->where('site_id', $point->site_id)->where(fn ($q) => $q->assignedTo($operator)->orWhere(fn ($unassigned) => $unassigned->whereNull('operator_id')->whereDoesntHave('teamOperators')))->whereDate('scheduled_start', today())->whereIn('status', [InterventionStatus::Scheduled->value, InterventionStatus::InProgress->value])->orderBy('scheduled_start')->get();
 
         return view('operator.attendance', compact('point', 'operator', 'interventions', 'method', 'token', 'legacy'));
     }

@@ -12,6 +12,7 @@ use App\Models\Operator;
 use App\Models\Site;
 use App\Models\TenantUser;
 use App\Services\AttendancePointTokenService;
+use App\Services\InterventionTeamService;
 use App\Services\TenantManager;
 use Illuminate\Database\Seeder;
 use LogicException;
@@ -58,6 +59,11 @@ class DemoTenantDataSeeder extends Seeder
                 ['name' => 'Mario Rossi', 'password' => $operatorPassword, 'is_admin' => false, 'active' => true],
             );
             $mario->update(['tenant_user_id' => $operatorUser->id, 'email' => $operatorUser->email]);
+            $lauraUser = TenantUser::query()->updateOrCreate(
+                ['email' => 'laura.operatore@demo.gestione-interventi.it'],
+                ['name' => 'Laura Bianchi', 'password' => $operatorPassword, 'is_admin' => false, 'active' => true],
+            );
+            $laura->update(['tenant_user_id' => $lauraUser->id, 'email' => $lauraUser->email]);
         }
 
         foreach ([$romaSite, $verdiSite] as $site) {
@@ -99,6 +105,12 @@ class DemoTenantDataSeeder extends Seeder
         foreach ($interventions as $intervention) {
             Intervention::query()->updateOrCreate(['title' => $intervention['title']], $intervention);
         }
+
+        $teamIntervention = Intervention::query()->updateOrCreate(
+            ['title' => 'Pulizia straordinaria condominio'],
+            ['site_id' => $romaSite->id, 'operator_id' => $mario->id, 'scheduled_start' => today()->addDay()->setTime(9, 0), 'scheduled_end' => today()->addDay()->setTime(12, 0), 'status' => InterventionStatus::Scheduled, 'priority' => InterventionPriority::High],
+        );
+        app(InterventionTeamService::class)->syncTeam($teamIntervention, $mario, [$laura->id => ['role' => 'member']]);
 
         $completed = Intervention::query()->where('title', 'Pulizia scale')->firstOrFail();
         $romaPoint = AttendancePoint::query()->where('site_id', $romaSite->id)->firstOrFail();

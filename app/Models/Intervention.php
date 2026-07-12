@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -57,6 +58,51 @@ class Intervention extends Model
         return $this->belongsTo(Operator::class);
     }
 
+    public function leaderOperator(): BelongsTo
+    {
+        return $this->belongsTo(Operator::class, 'operator_id');
+    }
+
+    public function teamOperators(): BelongsToMany
+    {
+        return $this->belongsToMany(Operator::class, 'intervention_operator')->withPivot(['role', 'is_leader', 'assigned_at', 'notes'])->withTimestamps();
+    }
+
+    public function assignedOperators(): BelongsToMany
+    {
+        return $this->teamOperators();
+    }
+
+    public function teamMembers(): BelongsToMany
+    {
+        return $this->teamOperators()->wherePivot('is_leader', false);
+    }
+
+    public function teamLeader(): ?Operator
+    {
+        return $this->relationLoaded('teamOperators')
+            ? $this->teamOperators->firstWhere('pivot.is_leader', true)
+            : $this->teamOperators()->wherePivot('is_leader', true)->first();
+    }
+
+    public function isAssignedTo(Operator $operator): bool
+    {
+        return $this->operator_id === $operator->id || $this->teamOperators()->whereKey($operator->id)->exists();
+    }
+
+    public function teamSize(): int
+    {
+        return $this->relationLoaded('teamOperators') ? $this->teamOperators->count() : $this->teamOperators()->count();
+    }
+
+    public function getTeamSummaryAttribute(): string
+    {
+        $members = $this->relationLoaded('teamOperators') ? $this->teamOperators : $this->teamOperators()->get();
+        $leader = $members->firstWhere('pivot.is_leader', true)?->name ?? $this->operator?->name;
+
+        return $leader ? $leader.($members->count() > 1 ? ' + '.($members->count() - 1).' operatori' : '') : 'Non assegnato';
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(TenantUser::class, 'created_by');
@@ -90,6 +136,13 @@ class Intervention extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereIn('status', [InterventionStatus::Scheduled->value, InterventionStatus::InProgress->value]);
+    }
+
+    public function scopeAssignedTo(Builder $query, Operator|int $operator): Builder
+    {
+        $id = $operator instanceof Operator ? $operator->id : $operator;
+
+        return $query->where(fn (Builder $assigned) => $assigned->where('operator_id', $id)->orWhereHas('teamOperators', fn (Builder $team) => $team->where('operators.id', $id)));
     }
 
     public function scopeOverdue(Builder $query): Builder

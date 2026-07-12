@@ -53,7 +53,7 @@ class OfflineAttendanceSyncTest extends TestCase
         $response->assertJsonPath('results.0.client_event_uuid', $start['client_event_uuid'])->assertJsonPath('results.0.status', 'synced')->assertJsonPath('results.1.status', 'synced');
         app(TenantManager::class)->initialize($context['tenant']);
         $this->assertSame(2, AttendanceRecord::count());
-        $this->assertSame('completed', $context['intervention']->refresh()->status->value);
+        $this->assertSame('in_progress', $context['intervention']->refresh()->status->value);
         $this->assertSame('2026-07-12 10:00:00', AttendanceRecord::query()->oldest('recorded_at')->first()->recorded_at->format('Y-m-d H:i:s'));
         $this->assertTrue(AttendanceRecord::query()->where('origin', 'offline')->whereNotNull('server_received_at')->whereNotNull('public_id')->count() === 2);
     }

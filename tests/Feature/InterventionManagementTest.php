@@ -121,7 +121,10 @@ class InterventionManagementTest extends TestCase
         app(DemoTenantDataSeeder::class)->run();
         app(DemoTenantDataSeeder::class)->run();
 
-        $this->assertSame(4, Intervention::count());
+        $this->assertSame(5, Intervention::count());
+        $team = Intervention::query()->where('title', 'Pulizia straordinaria condominio')->firstOrFail();
+        $this->assertSame(2, $team->teamSize());
+        $this->assertSame('Mario Rossi', $team->teamLeader()?->name);
         $this->assertSame(1, Intervention::query()->status(InterventionStatus::Completed)->count());
         $this->assertSame(1, Intervention::query()->status(InterventionStatus::InProgress)->count());
     }

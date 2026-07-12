@@ -34,7 +34,7 @@ class OperatorCredentialController extends Controller
         }
 
         $interventions = Intervention::query()->where('site_id', $point->site_id)
-            ->where(fn ($query) => $query->where('operator_id', $operator->id)->orWhereNull('operator_id'))
+            ->where(fn ($query) => $query->assignedTo($operator)->orWhere(fn ($unassigned) => $unassigned->whereNull('operator_id')->whereDoesntHave('teamOperators')))
             ->whereDate('scheduled_start', today())
             ->whereIn('status', [InterventionStatus::Scheduled->value, InterventionStatus::InProgress->value])
             ->orderBy('scheduled_start')->get();

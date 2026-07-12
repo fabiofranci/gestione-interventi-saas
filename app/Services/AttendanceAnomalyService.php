@@ -64,7 +64,7 @@ class AttendanceAnomalyService
         if ($accuracy !== null && $accuracy > config('attendance.poor_accuracy_meters')) {
             $codes[] = 'gps_low_accuracy';
         }
-        if ($intervention->operator_id === null) {
+        if (! $intervention->isAssignedTo($operator)) {
             $codes[] = 'operator_not_assigned';
         }
         if (now()->lt($intervention->scheduled_start->copy()->subHours(2)) || now()->gt($intervention->scheduled_end->copy()->addHours(4))) {

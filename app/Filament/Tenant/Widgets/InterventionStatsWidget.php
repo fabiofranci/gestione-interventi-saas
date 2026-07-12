@@ -10,6 +10,7 @@ use App\Models\OfflineAttendanceAttempt;
 use App\Models\OperatorDevice;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Facades\DB;
 
 class InterventionStatsWidget extends StatsOverviewWidget
 {
@@ -17,6 +18,9 @@ class InterventionStatsWidget extends StatsOverviewWidget
     {
         $completed = Intervention::query()->status(InterventionStatus::Completed)->whereDate('actual_end', today())->get();
         $average = $completed->avg('actual_duration_minutes');
+        $expectedMembers = DB::connection('tenant')->table('intervention_operator')->count();
+        $membersWithAttendance = AttendanceRecord::query()->whereDate('recorded_at', today())->distinct()->count('operator_id');
+        $openPresences = AttendanceRecord::query()->where('type', 'start')->whereNotExists(fn ($query) => $query->selectRaw('1')->from('attendance_records as ends')->whereColumn('ends.intervention_id', 'attendance_records.intervention_id')->whereColumn('ends.operator_id', 'attendance_records.operator_id')->where('ends.type', 'end')->whereColumn('ends.recorded_at', '>', 'attendance_records.recorded_at'))->count();
 
         return [
             Stat::make('Operatori in intervento', Intervention::query()->status(InterventionStatus::InProgress)->whereNotNull('operator_id')->distinct()->count('operator_id'))->color('warning'),
@@ -30,6 +34,11 @@ class InterventionStatsWidget extends StatsOverviewWidget
             Stat::make('Timbrature offline oggi', AttendanceRecord::query()->whereDate('server_received_at', today())->where('origin', 'offline')->count()),
             Stat::make('Pending/conflitti ricevuti', OfflineAttendanceAttempt::query()->whereIn('status', ['rejected', 'conflict'])->count())->color('danger'),
             Stat::make('Ritardo medio sync', ($delay = AttendanceRecord::query()->where('origin', 'offline')->avg('sync_delay_seconds')) === null ? '—' : gmdate('H:i:s', (int) $delay)),
+            Stat::make('Interventi con squadra', Intervention::query()->has('teamOperators', '>', 1)->count()),
+            Stat::make('Membri previsti', $expectedMembers),
+            Stat::make('Membri con timbratura oggi', $membersWithAttendance),
+            Stat::make('Presenze aperte', $openPresences)->color('warning'),
+            Stat::make('Membri mancanti', max(0, $expectedMembers - $membersWithAttendance))->color('danger'),
         ];
     }
 }
