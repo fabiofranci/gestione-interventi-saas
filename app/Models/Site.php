@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenantDatabase;
+use App\Models\Concerns\HasPublicId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -11,10 +12,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['client_id', 'name', 'address', 'city', 'postal_code', 'province', 'latitude', 'longitude', 'allowed_radius_meters', 'require_gps', 'allow_nfc', 'allow_qr', 'active', 'contact_name', 'contact_phone', 'access_instructions', 'notes', 'geocoded_at', 'geocoding_provider', 'geocoding_display_name', 'coordinates_source', 'coordinates_verified_at', 'coordinates_verified_by'])]
+#[Fillable(['public_id', 'client_id', 'name', 'address', 'city', 'postal_code', 'province', 'latitude', 'longitude', 'allowed_radius_meters', 'require_gps', 'allow_nfc', 'allow_qr', 'active', 'contact_name', 'contact_phone', 'access_instructions', 'notes', 'geocoded_at', 'geocoding_provider', 'geocoding_display_name', 'coordinates_source', 'coordinates_verified_at', 'coordinates_verified_by'])]
 class Site extends Model
 {
-    use BelongsToTenantDatabase, SoftDeletes;
+    use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
 
     protected $connection = 'tenant';
 

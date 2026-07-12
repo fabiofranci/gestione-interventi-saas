@@ -264,6 +264,7 @@ class AttendanceFlowTest extends TestCase
         $this->post("/t/{$tenant->slug}/operatore/login", [
             'email' => 'operator-login@test.local',
             'password' => 'test-password',
+            'device_token' => str_repeat('d', 64),
         ])->assertRedirect("/t/{$tenant->slug}/operatore");
 
         $this->get("/t/{$tenant->slug}/operatore")

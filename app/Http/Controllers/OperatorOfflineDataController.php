@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\InterventionStatus;
+use App\Models\AttendancePoint;
+use App\Models\Intervention;
+use App\Services\OfflineAuthorizationService;
+use App\Services\OperatorDeviceService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class OperatorOfflineDataController extends Controller
+{
+    public function __invoke(Request $request, string $tenant, OperatorDeviceService $devices, OfflineAuthorizationService $authorizations): JsonResponse
+    {
+        $operator = $request->user('tenant_web')?->operator;
+        abort_unless($operator?->active, 403, 'Operatore attivo obbligatorio.');
+        $data = $request->validate(['device_token' => ['required', 'string', 'min:32', 'max:255']]);
+        $device = $devices->identify($operator, $data['device_token'], $request, true);
+        $authorization = $authorizations->issue($tenant, $operator, $device);
+        $today = now()->startOfDay();
+        $endTomorrow = now()->addDay()->endOfDay();
+        $interventions = Intervention::query()->with('site')->where('operator_id', $operator->id)
+            ->where(fn ($query) => $query->whereBetween('scheduled_start', [$today, $endTomorrow])->orWhere('status', InterventionStatus::InProgress->value))
+            ->orderBy('scheduled_start')->get();
+        $sites = $interventions->pluck('site')->filter()->unique('id')->values();
+        $points = AttendancePoint::query()->whereIn('site_id', $sites->pluck('id'))->get();
+
+        return response()->json([
+            'dataset_version' => 1,
+            'profile' => ['operator_public_id' => $operator->public_id, 'name' => $operator->name, 'tenant' => $tenant, 'device_public_id' => $device->public_id, 'last_online_authenticated_at' => $device->last_online_authenticated_at?->toIso8601String(), 'server_time' => now()->toIso8601String(), 'timezone' => config('app.timezone')],
+            'authorization' => ['token' => $authorization['token'], 'expires_at' => $authorization['expires_at']],
+            'interventions' => $interventions->map(fn (Intervention $item): array => ['public_id' => $item->public_id, 'title' => $item->title, 'status' => $item->status->value, 'priority' => $item->priority?->value, 'scheduled_start' => $item->scheduled_start->toIso8601String(), 'scheduled_end' => $item->scheduled_end->toIso8601String(), 'site_public_id' => $item->site->public_id, 'notes' => $item->notes, 'instructions' => $item->description, 'assignment_status' => 'assigned'])->all(),
+            'sites' => $sites->map(fn ($site): array => ['public_id' => $site->public_id, 'name' => $site->name, 'address' => $site->full_address, 'latitude' => $site->latitude !== null ? (float) $site->latitude : null, 'longitude' => $site->longitude !== null ? (float) $site->longitude : null, 'allowed_radius_meters' => $site->allowed_radius_meters, 'access_instructions' => $site->access_instructions, 'active' => $site->active, 'updated_at' => $site->updated_at?->toIso8601String()])->all(),
+            'attendance_points' => $points->map(fn (AttendancePoint $point): array => ['public_id' => $point->public_id, 'site_public_id' => $point->site->public_id, 'name' => $point->name, 'nfc_enabled' => $point->nfc_enabled, 'qr_enabled' => $point->qr_enabled, 'require_gps' => $point->require_gps, 'allowed_radius_meters' => $point->allowed_radius_meters, 'active' => $point->active, 'updated_at' => $point->updated_at?->toIso8601String()])->all(),
+            'credentials' => $points->flatMap(fn (AttendancePoint $point) => collect([['hash' => $point->nfc_token_hash, 'type' => 'nfc', 'active' => $point->active && $point->nfc_enabled], ['hash' => $point->qr_token_hash, 'type' => 'qr', 'active' => $point->active && $point->qr_enabled]])->filter(fn (array $credential) => filled($credential['hash']))->map(fn (array $credential): array => $credential + ['attendance_point_public_id' => $point->public_id, 'site_public_id' => $point->site->public_id, 'updated_at' => $point->updated_at?->toIso8601String()]))->values()->all(),
+        ]);
+    }
+}

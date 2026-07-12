@@ -42,10 +42,10 @@ class OperatorCredentialController extends Controller
         return response()->json([
             'credential_type' => $parsed['type'],
             'scan_id' => $scan->id,
-            'point' => ['name' => $point->name],
-            'site' => ['name' => $point->site->name, 'address' => $point->site->full_address],
+            'point' => ['public_id' => $point->public_id, 'name' => $point->name],
+            'site' => ['public_id' => $point->site->public_id, 'name' => $point->site->name, 'address' => $point->site->full_address],
             'interventions' => $interventions->map(fn (Intervention $intervention): array => [
-                'id' => $intervention->id, 'title' => $intervention->title, 'status' => $intervention->status->value,
+                'public_id' => $intervention->public_id, 'title' => $intervention->title, 'status' => $intervention->status->value,
                 'scheduled_start' => $intervention->scheduled_start->toIso8601String(), 'scheduled_end' => $intervention->scheduled_end->toIso8601String(),
                 'confirmation_url' => route('attendance.credential.show', ['type' => $parsed['type'], 'token' => $parsed['code']]),
             ])->values(),

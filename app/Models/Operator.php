@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenantDatabase;
+use App\Models\Concerns\HasPublicId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -10,10 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['tenant_user_id', 'name', 'email', 'phone', 'fiscal_code', 'employee_code', 'active', 'notes'])]
+#[Fillable(['public_id', 'tenant_user_id', 'name', 'email', 'phone', 'fiscal_code', 'employee_code', 'active', 'notes'])]
 class Operator extends Model
 {
-    use BelongsToTenantDatabase, SoftDeletes;
+    use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
 
     protected $connection = 'tenant';
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenantDatabase;
+use App\Models\Concerns\HasPublicId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -10,10 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_token_hash', 'nfc_token_prefix', 'qr_token_hash', 'qr_token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'nfc_last_used_at', 'qr_last_used_at', 'notes'])]
+#[Fillable(['public_id', 'site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_token_hash', 'nfc_token_prefix', 'qr_token_hash', 'qr_token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'nfc_last_used_at', 'qr_last_used_at', 'notes'])]
 class AttendancePoint extends Model
 {
-    use BelongsToTenantDatabase, SoftDeletes;
+    use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
 
     protected $connection = 'tenant';
 

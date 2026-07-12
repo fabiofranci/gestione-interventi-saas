@@ -6,6 +6,7 @@ use App\Enums\InterventionPriority;
 use App\Enums\InterventionStatus;
 use App\Exceptions\InvalidInterventionTransition;
 use App\Models\Concerns\BelongsToTenantDatabase;
+use App\Models\Concerns\HasPublicId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,10 +14,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['site_id', 'operator_id', 'title', 'description', 'scheduled_start', 'scheduled_end', 'actual_start', 'actual_end', 'status', 'priority', 'notes', 'completion_notes', 'cancelled_at', 'cancellation_reason', 'created_by', 'updated_by'])]
+#[Fillable(['public_id', 'site_id', 'operator_id', 'title', 'description', 'scheduled_start', 'scheduled_end', 'actual_start', 'actual_end', 'status', 'priority', 'notes', 'completion_notes', 'cancelled_at', 'cancellation_reason', 'created_by', 'updated_by'])]
 class Intervention extends Model
 {
-    use BelongsToTenantDatabase, SoftDeletes;
+    use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
 
     protected $connection = 'tenant';
 
