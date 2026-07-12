@@ -6,8 +6,8 @@ use App\Enums\InterventionStatus;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceScan;
 use App\Models\Intervention;
-use App\Models\OperatorDevice;
 use App\Models\OfflineAttendanceAttempt;
+use App\Models\OperatorDevice;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 

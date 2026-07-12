@@ -120,6 +120,9 @@ class OperatorOfflineDataTest extends TestCase
         foreach (['parseCredentialPayload', 'extractCredentialCode', 'hashCredentialCode', 'resolveOfflineCredential', 'findCompatibleInterventions'] as $function) {
             $this->assertStringContainsString("function {$function}", $javascript);
         }
+        foreach (['enqueuePendingAttendanceEvent', 'listPendingAttendanceEvents', 'updatePendingEventStatus', 'deriveLocalInterventionState', 'validateLocalSequence', 'buildSyncBatch', 'applySyncResults'] as $function) {
+            $this->assertStringContainsString("function {$function}", $javascript);
+        }
         $this->assertStringContainsString('DB_VERSION = 2', $javascript);
         $this->assertStringContainsString('pending_attendance_events', $javascript);
         $this->assertStringNotContainsString('watchPosition', $javascript);

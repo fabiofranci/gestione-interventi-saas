@@ -40,7 +40,7 @@ class OfflineAttendanceSyncController extends Controller
             $results = $sync->sync($tenant, $operator, $data['device_public_id'], $data['offline_authorization'], $data['events'], $request);
             $events = collect($data['events'])->keyBy('client_event_uuid');
             foreach ($results as $result) {
-                OfflineAttendanceAttempt::query()->updateOrCreate(['client_event_uuid' => $result['client_event_uuid']], ['operator_id' => $operator->id, 'device_public_id' => $data['device_public_id'], 'attendance_record_public_id' => $result['attendance_record_public_id'], 'status' => $result['status'], 'conflict_code' => $result['conflict_code'], 'anomaly_codes' => $result['anomaly_codes'], 'normalized_event' => $events->get($result['client_event_uuid'], []), 'ip_address' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'server_received_at' => now()]);
+                OfflineAttendanceAttempt::query()->firstOrCreate(['client_event_uuid' => $result['client_event_uuid']], ['operator_id' => $operator->id, 'device_public_id' => $data['device_public_id'], 'attendance_record_public_id' => $result['attendance_record_public_id'], 'status' => $result['status'], 'conflict_code' => $result['conflict_code'], 'anomaly_codes' => $result['anomaly_codes'], 'normalized_event' => $events->get($result['client_event_uuid'], []), 'ip_address' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'server_received_at' => now()]);
             }
 
             return response()->json(['results' => $results]);
