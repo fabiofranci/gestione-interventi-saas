@@ -16,7 +16,7 @@ class AttendanceService
 {
     private const METHODS = ['nfc', 'qr', 'app', 'manual'];
 
-    public function __construct(private readonly InterventionService $interventions, private readonly GeoDistanceService $geo) {}
+    public function __construct(private readonly InterventionService $interventions, private readonly AttendanceAnomalyService $anomalies) {}
 
     public function start(Intervention $intervention, Operator $operator, string $method, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceToken, Request $request): AttendanceRecord
     {
@@ -55,23 +55,27 @@ class AttendanceService
                 throw new InvalidAttendance('Nessun intervento in corso da terminare.');
             }
 
-            [$status, $reason, $distance] = $this->gpsAssessment($intervention, $point, $latitude, $longitude, $accuracy);
-            if ($status === 'rejected') {
-                throw new InvalidAttendance($reason ?? 'Timbratura rifiutata.');
+            $hash = filled($deviceToken) ? hash('sha256', $deviceToken) : null;
+            $assessment = $this->anomalies->assess($intervention, $operator, $point, $latitude, $longitude, $accuracy, $hash);
+            if ($assessment['status'] === 'rejected') {
+                throw new InvalidAttendance($assessment['reason'] ?? 'Timbratura rifiutata.');
             }
 
             $type === 'start' ? $this->interventions->start($intervention, $request->user('tenant_web')) : $this->interventions->complete($intervention, null, $request->user('tenant_web'));
-            $hash = filled($deviceToken) ? hash('sha256', $deviceToken) : null;
             $record = AttendanceRecord::create([
                 'intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id,
                 'attendance_point_id' => $point?->id, 'type' => $type, 'method' => $method, 'recorded_at' => now(),
-                'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance,
+                'attendance_scan_id' => $request->hasSession() ? $request->session()->get('attendance_scan_id') : null,
+                'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $assessment['distance'],
                 'device_token_hash' => $hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(),
-                'status' => $status, 'anomaly_reason' => $reason, 'created_by' => $request->user('tenant_web')?->getKey(),
+                'status' => $assessment['status'], 'anomaly_reason' => $assessment['reason'], 'anomaly_codes' => $assessment['codes'], 'anomaly_details' => $assessment['details'], 'created_by' => $request->user('tenant_web')?->getKey(),
                 'metadata' => $intervention->operator_id ? null : ['unassigned_intervention' => true],
             ]);
             if ($point) {
                 $point->update(['last_used_at' => now()]);
+            }
+            if ($record->attendanceScan) {
+                $record->attendanceScan->update(['operator_id' => $operator->id, 'intervention_id' => $intervention->id, 'authenticated' => true, 'resulted_in_attendance' => true, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $assessment['distance'], 'device_token_hash' => $hash, 'status' => $assessment['status'] === 'warning' ? 'warning' : 'attendance_created', 'anomaly_reasons' => $assessment['codes']]);
             }
             if ($hash) {
                 $device = OperatorDevice::query()->firstOrCreate(
@@ -83,35 +87,5 @@ class AttendanceService
 
             return $record;
         });
-    }
-
-    private function gpsAssessment(Intervention $intervention, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy): array
-    {
-        $site = $intervention->site;
-        $required = $point?->require_gps ?? $site->require_gps;
-        $warnings = [];
-        if ($latitude === null || $longitude === null) {
-            if ($required && ! config('attendance.allow_missing_gps')) {
-                return ['rejected', 'Posizione GPS obbligatoria e non disponibile.', null];
-            }
-
-            return [$required ? 'warning' : 'valid', $required ? 'Posizione GPS non disponibile.' : null, null];
-        }
-        if ($site->latitude === null || $site->longitude === null) {
-            return ['warning', 'Coordinate GPS del cantiere non configurate.', null];
-        }
-        $distance = $this->geo->distanceInMeters((float) $site->latitude, (float) $site->longitude, $latitude, $longitude);
-        $radius = $point?->allowed_radius_meters ?? $site->allowed_radius_meters;
-        if ($radius !== null && $distance > $radius) {
-            $warnings[] = 'Distanza dal cantiere superiore al raggio consentito.';
-        }
-        if ($accuracy !== null && $accuracy > config('attendance.poor_accuracy_meters')) {
-            $warnings[] = 'Precisione GPS superiore a 100 metri.';
-        }
-        if ($warnings && config('attendance.reject_outside_radius') && $radius !== null && $distance > $radius) {
-            return ['rejected', implode(' ', $warnings), $distance];
-        }
-
-        return [$warnings ? 'warning' : 'valid', $warnings ? implode(' ', $warnings) : null, $distance];
     }
 }

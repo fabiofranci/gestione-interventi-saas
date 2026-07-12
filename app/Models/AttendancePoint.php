@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'notes'])]
+#[Fillable(['site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_token_hash', 'nfc_token_prefix', 'qr_token_hash', 'qr_token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'nfc_last_used_at', 'qr_last_used_at', 'notes'])]
 class AttendancePoint extends Model
 {
     use BelongsToTenantDatabase, SoftDeletes;
@@ -27,6 +27,11 @@ class AttendancePoint extends Model
         return $this->hasMany(AttendanceRecord::class);
     }
 
+    public function scans(): HasMany
+    {
+        return $this->hasMany(AttendanceScan::class);
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('active', true);
@@ -34,6 +39,6 @@ class AttendancePoint extends Model
 
     protected function casts(): array
     {
-        return ['nfc_enabled' => 'boolean', 'qr_enabled' => 'boolean', 'require_gps' => 'boolean', 'active' => 'boolean', 'allowed_radius_meters' => 'integer', 'last_used_at' => 'datetime'];
+        return ['nfc_enabled' => 'boolean', 'qr_enabled' => 'boolean', 'require_gps' => 'boolean', 'active' => 'boolean', 'allowed_radius_meters' => 'integer', 'last_used_at' => 'datetime', 'nfc_last_used_at' => 'datetime', 'qr_last_used_at' => 'datetime'];
     }
 }

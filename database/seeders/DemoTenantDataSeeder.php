@@ -61,8 +61,11 @@ class DemoTenantDataSeeder extends Seeder
         }
 
         foreach ([$romaSite, $verdiSite] as $site) {
-            if (! AttendancePoint::query()->where('site_id', $site->id)->exists()) {
-                app(AttendancePointTokenService::class)->createForSite($site, ['name' => 'Ingresso '.$site->name]);
+            $point = AttendancePoint::query()->where('site_id', $site->id)->first();
+            if (! $point) {
+                $point = app(AttendancePointTokenService::class)->createForSite($site, ['name' => 'Ingresso '.$site->name])['point'];
+            } else {
+                app(AttendancePointTokenService::class)->createCredentialsForPoint($point);
             }
         }
 

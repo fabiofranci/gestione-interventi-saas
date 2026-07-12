@@ -6,6 +6,7 @@ use App\Exceptions\InvalidAttendance;
 use App\Http\Middleware\InitializeTenantBySlug;
 use App\Http\Middleware\PersistTenantSlugInSession;
 use App\Models\AttendanceRecord;
+use App\Models\AttendanceScan;
 use App\Models\Client;
 use App\Models\Intervention;
 use App\Models\Operator;
@@ -16,6 +17,7 @@ use App\Models\TenantUser;
 use App\Services\AttendancePointTokenService;
 use App\Services\AttendanceService;
 use App\Services\GeoDistanceService;
+use App\Services\QrCodeService;
 use App\Services\TenantManager;
 use Carbon\Carbon;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -54,13 +56,15 @@ class AttendanceFlowTest extends TestCase
     {
         [, $site] = $this->data('token');
         $service = app(AttendancePointTokenService::class);
-        ['point' => $point, 'token' => $token] = $service->createForSite($site);
+        ['point' => $point, 'nfc_token' => $nfc, 'qr_token' => $qr] = $service->createForSite($site);
         $this->assertSame('tenant', $point->getConnectionName());
-        $this->assertNotSame($token, $point->public_token_hash);
-        $this->assertTrue($service->resolve($token)->is($point));
-        $new = $service->regenerate($point);
-        $this->assertNull($service->resolve($token));
-        $this->assertTrue($service->resolve($new)->is($point));
+        $this->assertNotSame($nfc, $qr);
+        $this->assertTrue($service->resolveNfcToken($nfc)->is($point));
+        $this->assertNull($service->resolveNfcToken($qr));
+        $new = $service->regenerateNfc($point);
+        $this->assertNull($service->resolveNfcToken($nfc));
+        $this->assertTrue($service->resolveNfcToken($new)->is($point));
+        $this->assertTrue($service->resolveQrToken($qr)->is($point));
     }
 
     public function test_haversine_distance(): void
@@ -78,6 +82,9 @@ class AttendanceFlowTest extends TestCase
         Carbon::setTestNow('2026-07-12 10:00:00');
         $record = app(AttendanceService::class)->start($intervention, $operator, 'nfc', $point, 44.0, 10.5, 120, str_repeat('d', 64), $request);
         $this->assertSame('warning', $record->status);
+        $this->assertContains('outside_allowed_radius', $record->anomaly_codes);
+        $this->assertContains('gps_low_accuracy', $record->anomaly_codes);
+        $this->assertContains('new_device', $record->anomaly_codes);
         $this->assertTrue($record->recorded_at->equalTo(now()));
         $this->assertSame(hash('sha256', str_repeat('d', 64)), $record->device_token_hash);
         $this->assertSame(1, OperatorDevice::count());
@@ -107,9 +114,9 @@ class AttendanceFlowTest extends TestCase
     public function test_token_page_does_not_record_automatically(): void
     {
         [$tenant, $site, , $user] = $this->data('page');
-        ['token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        ['nfc_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
         app(TenantManager::class)->forget();
-        $this->actingAs($user, 'tenant_web')->get("/t/{$tenant->slug}/timbra/{$token}?method=nfc")->assertOk()->assertSee('Inizia intervento');
+        $this->actingAs($user, 'tenant_web')->get("/t/{$tenant->slug}/timbra/nfc/{$token}?method=qr")->assertOk()->assertSee('NFC')->assertSee('Inizia intervento');
         app(TenantManager::class)->initialize($tenant);
         $this->assertSame(0, AttendanceRecord::count());
         app(TenantManager::class)->forget();
@@ -120,9 +127,66 @@ class AttendanceFlowTest extends TestCase
     public function test_token_page_requires_authentication(): void
     {
         [$tenant, $site] = $this->data('auth-page');
-        ['token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        ['qr_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
         app(TenantManager::class)->forget();
-        $this->get("/t/{$tenant->slug}/timbra/{$token}?method=nfc")->assertRedirect("/t/{$tenant->slug}/operatore/login");
+        $this->get("/t/{$tenant->slug}/timbra/qr/{$token}")->assertRedirect("/t/{$tenant->slug}/operatore/login");
+    }
+
+    public function test_opening_credential_creates_one_scan_for_immediate_refresh(): void
+    {
+        [$tenant, $site] = $this->data('scan');
+        ['qr_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        app(TenantManager::class)->forget();
+        $url = "/t/{$tenant->slug}/timbra/qr/{$token}";
+        $this->get($url)->assertRedirect();
+        $this->get($url)->assertRedirect();
+        app(TenantManager::class)->initialize($tenant);
+        $this->assertSame(1, AttendanceScan::count());
+    }
+
+    public function test_disabled_credential_is_rejected_and_audited(): void
+    {
+        [$tenant, $site] = $this->data('disabled');
+        ['point' => $point, 'nfc_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        $point->update(['nfc_enabled' => false]);
+        app(TenantManager::class)->forget();
+        $this->get("/t/{$tenant->slug}/timbra/nfc/{$token}")->assertStatus(410);
+        app(TenantManager::class)->initialize($tenant);
+        $this->assertSame('rejected', AttendanceScan::first()->status);
+    }
+
+    public function test_qr_is_generated_locally_as_svg_and_png(): void
+    {
+        $url = 'https://demo.gestione-interventi.it/t/demo/timbra/qr/example';
+        $svg = app(QrCodeService::class)->svg($url);
+        $png = app(QrCodeService::class)->png($url);
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertSame("\x89PNG", substr($png, 0, 4));
+    }
+
+    public function test_printable_label_requires_tenant_admin(): void
+    {
+        [$tenant, $site, , $user] = $this->data('label');
+        ['point' => $point, 'qr_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        app(TenantManager::class)->forget();
+        $url = "/t/{$tenant->slug}/admin/attendance-points/{$point->id}/label";
+        $this->actingAs($user, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertForbidden();
+        app(TenantManager::class)->initialize($tenant);
+        $user->update(['is_admin' => true]);
+        $admin = $user->refresh();
+        app(TenantManager::class)->forget();
+        auth()->forgetGuards();
+        $this->actingAs($admin, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertOk()->assertSee('Avvicina il telefono');
+    }
+
+    public function test_correction_preserves_original_attendance_record(): void
+    {
+        [, $site, $operator, $user, $intervention] = $this->data('correction');
+        $record = AttendanceRecord::create(['intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $site->id, 'type' => 'start', 'method' => 'manual', 'recorded_at' => now(), 'status' => 'warning']);
+        $record->update(['status' => 'corrected', 'corrected_at' => now(), 'corrected_by' => $user->id, 'correction_reason' => 'Posizione verificata dal responsabile.']);
+        $this->assertSame(1, AttendanceRecord::count());
+        $this->assertSame('corrected', $record->refresh()->status);
+        $this->assertNotNull($record->corrected_at);
     }
 
     public function test_operator_login_redirect_and_session_restore_use_initialized_tenant(): void

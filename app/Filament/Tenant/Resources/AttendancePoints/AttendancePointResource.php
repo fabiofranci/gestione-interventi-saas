@@ -36,22 +36,45 @@ class AttendancePointResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([
-            Select::make('site_id')->label('Cantiere')->relationship('site', 'name')->required()->searchable()->preload(), TextInput::make('name')->required(),
-            Toggle::make('nfc_enabled')->default(true), Toggle::make('qr_enabled')->default(true), Toggle::make('require_gps')->default(true),
-            TextInput::make('allowed_radius_meters')->numeric()->minValue(1)->label('Raggio personalizzato (m)'), Toggle::make('active')->default(true), Textarea::make('notes')->columnSpanFull(),
-        ]);
+        return $schema->components([Select::make('site_id')->label('Cantiere')->relationship('site', 'name')->required()->searchable()->preload(), TextInput::make('name')->required(), Toggle::make('nfc_enabled')->default(true), Toggle::make('qr_enabled')->default(true), Toggle::make('require_gps')->default(true), TextInput::make('allowed_radius_meters')->numeric()->minValue(1)->label('Raggio personalizzato (m)'), Toggle::make('active')->default(true), Textarea::make('notes')->columnSpanFull()]);
     }
 
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('name')->searchable(), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('token_prefix')->label('Prefisso token'),
-            IconColumn::make('nfc_enabled')->boolean()->label('NFC'), IconColumn::make('qr_enabled')->boolean()->label('QR'), IconColumn::make('active')->boolean()->label('Attivo'), TextColumn::make('last_used_at')->dateTime('d/m/Y H:i'),
-        ])->recordActions([EditAction::make(), Action::make('regenerate')->label('Rigenera token')->requiresConfirmation()->action(function (AttendancePoint $record): void {
-            $token = app(AttendancePointTokenService::class)->regenerate($record);
-            Notification::make()->title('Nuovo token (visibile una sola volta)')->body($token)->persistent()->success()->send();
-        }), Action::make('disable')->label('Disattiva')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['active' => false]))]);
+            TextColumn::make('name')->searchable(), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('nfc_token_prefix')->label('Codice NFC'), TextColumn::make('qr_token_prefix')->label('Codice QR'),
+            IconColumn::make('nfc_enabled')->boolean()->label('NFC'), IconColumn::make('qr_enabled')->boolean()->label('QR'), TextColumn::make('nfc_last_used_at')->label('Ultima NFC')->dateTime('d/m/Y H:i'), TextColumn::make('qr_last_used_at')->label('Ultima QR')->dateTime('d/m/Y H:i'), TextColumn::make('scans_count')->counts('scans')->label('Scansioni'), TextColumn::make('records_count')->counts('records')->label('Timbrature'),
+        ])->recordActions([
+            EditAction::make(),
+            Action::make('credentials')->label('Genera mancanti')->action(function (AttendancePoint $record): void {
+                $tokens = app(AttendancePointTokenService::class)->createCredentialsForPoint($record);
+                self::notifyTokens($record, $tokens);
+            }),
+            Action::make('nfc')->label('Rigenera NFC')->requiresConfirmation()->action(function (AttendancePoint $record): void {
+                self::notifyTokens($record, ['nfc_token' => app(AttendancePointTokenService::class)->regenerateNfc($record)]);
+            }),
+            Action::make('qr')->label('Rigenera QR')->requiresConfirmation()->action(function (AttendancePoint $record): void {
+                self::notifyTokens($record, ['qr_token' => app(AttendancePointTokenService::class)->regenerateQr($record)]);
+            }),
+            Action::make('disable_nfc')->label('Disattiva NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['nfc_enabled' => false])),
+            Action::make('disable_qr')->label('Disattiva QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['qr_enabled' => false])),
+            Action::make('show_qr')->label('Visualizza QR')->url(fn (AttendancePoint $record): string => route('attendance-point.qr', ['point' => $record]))->openUrlInNewTab(),
+            Action::make('png')->label('Scarica PNG')->url(fn (AttendancePoint $record): string => route('attendance-point.qr.png', ['point' => $record])),
+            Action::make('label')->label('Stampa targhetta')->url(fn (AttendancePoint $record): string => route('attendance-point.label', ['point' => $record]))->openUrlInNewTab(),
+        ]);
+    }
+
+    private static function notifyTokens(AttendancePoint $point, array $tokens): void
+    {
+        $lines = [];
+        foreach (['nfc', 'qr'] as $type) {
+            if ($token = $tokens[$type.'_token'] ?? null) {
+                if ($type === 'qr') {
+                    session()->put("attendance_plain_qr.{$point->id}", $token);
+                } $lines[] = strtoupper($type).': '.secure_url(route('attendance.credential.show', ['type' => $type, 'token' => $token], false));
+            }
+        }
+        Notification::make()->title('Credenziali visibili una sola volta')->body($lines ? implode("\n", $lines) : 'Credenziali già presenti.')->persistent()->success()->send();
     }
 
     public static function getPages(): array
