@@ -1,0 +1,1 @@
+@extends('operator.layout') @section('heading','Sei offline') @section('content')<div class="card">La consultazione richiede una connessione. Le timbrature non vengono salvate offline.</div>@endsection

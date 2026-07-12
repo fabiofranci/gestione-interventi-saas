@@ -2,6 +2,14 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Tenant\Pages\CalendarioInterventi;
+use App\Filament\Tenant\Resources\AttendancePoints\AttendancePointResource;
+use App\Filament\Tenant\Resources\AttendanceRecords\AttendanceRecordResource;
+use App\Filament\Tenant\Resources\Clients\ClientResource;
+use App\Filament\Tenant\Resources\Interventions\InterventionResource;
+use App\Filament\Tenant\Resources\Operators\OperatorResource;
+use App\Filament\Tenant\Resources\Sites\SiteResource;
+use App\Filament\Tenant\Widgets\InterventionStatsWidget;
 use App\Http\Middleware\InitializeTenantBySlug;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -32,11 +40,21 @@ class TenantPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Amber,
             ])
+            ->resources([
+                AttendancePointResource::class,
+                AttendanceRecordResource::class,
+                ClientResource::class,
+                SiteResource::class,
+                OperatorResource::class,
+                InterventionResource::class,
+            ])
             ->pages([
                 Dashboard::class,
+                CalendarioInterventi::class,
             ])
             ->widgets([
                 AccountWidget::class,
+                InterventionStatsWidget::class,
             ])
             ->middleware([
                 EncryptCookies::class,

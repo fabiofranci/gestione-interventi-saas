@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToTenantDatabase;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+#[Fillable(['site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'notes'])]
+class AttendancePoint extends Model
+{
+    use BelongsToTenantDatabase, SoftDeletes;
+
+    protected $connection = 'tenant';
+
+    public function site(): BelongsTo
+    {
+        return $this->belongsTo(Site::class);
+    }
+
+    public function records(): HasMany
+    {
+        return $this->hasMany(AttendanceRecord::class);
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('active', true);
+    }
+
+    protected function casts(): array
+    {
+        return ['nfc_enabled' => 'boolean', 'qr_enabled' => 'boolean', 'require_gps' => 'boolean', 'active' => 'boolean', 'allowed_radius_meters' => 'integer', 'last_used_at' => 'datetime'];
+    }
+}

@@ -197,6 +197,7 @@ class MultitenancyTest extends TestCase
         });
 
         $this->withSession(['tenant_slug' => 'modo-service-demo'])
+            ->withHeader('X-Livewire', 'true')
             ->post('/livewire-test/update')
             ->assertNoContent();
     }

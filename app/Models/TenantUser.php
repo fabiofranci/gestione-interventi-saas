@@ -6,6 +6,7 @@ use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -18,6 +19,11 @@ class TenantUser extends Authenticatable implements FilamentUser
     protected $connection = 'tenant';
 
     protected $table = 'users';
+
+    public function operator(): HasOne
+    {
+        return $this->hasOne(Operator::class, 'tenant_user_id');
+    }
 
     public function canAccessPanel(Panel $panel): bool
     {

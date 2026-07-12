@@ -6,6 +6,7 @@ use App\Models\Tenant;
 use App\Services\TenantManager;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Session\SessionManager;
 use Illuminate\Support\Facades\URL;
 use Livewire\Mechanisms\HandleRequests\HandleRequests;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +19,10 @@ class InitializeTenantBySlug
     {
         $slug = $this->resolveSlug($request);
 
+        if ($slug === null) {
+            return $next($request);
+        }
+
         $tenant = Tenant::query()
             ->where('slug', $slug)
             ->where('status', 'active')
@@ -29,16 +34,6 @@ class InitializeTenantBySlug
             'tenant' => $tenant->slug,
         ]);
 
-        $request->session()->put('tenant_slug', $tenant->slug);
-
-        $livewireRequests = app(HandleRequests::class);
-
-        if ($livewireRequests->isLivewireRequest() || $livewireRequests->isLivewireRoute()) {
-            app()->terminating(fn () => $this->tenantManager->forget());
-
-            return $next($request);
-        }
-
         try {
             return $next($request);
         } finally {
@@ -46,7 +41,7 @@ class InitializeTenantBySlug
         }
     }
 
-    private function resolveSlug(Request $request): string
+    private function resolveSlug(Request $request): ?string
     {
         $routeSlug = $request->route('tenant');
 
@@ -54,16 +49,32 @@ class InitializeTenantBySlug
             return $routeSlug;
         }
 
+        $livewire = app(HandleRequests::class);
+        abort_unless($livewire->isLivewireRequest() || $livewire->isLivewireRoute(), 404);
+
         $refererPath = parse_url((string) $request->headers->get('referer'), PHP_URL_PATH);
 
         if (is_string($refererPath) && preg_match('~(?:^|/)t/([^/]+)/~', $refererPath, $matches)) {
             return rawurldecode($matches[1]);
         }
 
-        $sessionSlug = $request->session()->get('tenant_slug');
+        $sessionSlug = $this->sessionSlug($request);
 
-        abort_unless(is_string($sessionSlug) && filled($sessionSlug), 404);
+        return is_string($sessionSlug) && filled($sessionSlug) ? $sessionSlug : null;
+    }
 
-        return $sessionSlug;
+    private function sessionSlug(Request $request): mixed
+    {
+        if (! $request->hasSession()) {
+            $session = app(SessionManager::class)->driver();
+            if (! $session->isStarted()) {
+                $session->setId($request->cookies->get($session->getName()));
+                $session->setRequestOnHandler($request);
+                $session->start();
+            }
+            $request->setLaravelSession($session);
+        }
+
+        return $request->session()->get('tenant_slug');
     }
 }
