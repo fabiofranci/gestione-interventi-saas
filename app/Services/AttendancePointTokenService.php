@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 
 class AttendancePointTokenService
 {
+    private const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+
     public function generateToken(): string
     {
         return Str::random(64);
@@ -15,12 +17,47 @@ class AttendancePointTokenService
 
     public function generateNfcToken(): string
     {
-        return $this->generateToken();
+        return $this->generateCredentialCode();
     }
 
     public function generateQrToken(): string
     {
-        return $this->generateToken();
+        return $this->generateCredentialCode();
+    }
+
+    public function generateNfcPayload(): string
+    {
+        return 'GI1:N:'.$this->generateNfcToken();
+    }
+
+    public function generateQrPayload(): string
+    {
+        return 'GI1:Q:'.$this->generateQrToken();
+    }
+
+    /** @return array{type: 'nfc'|'qr', code: string}|null */
+    public function parsePayload(string $payload): ?array
+    {
+        $payload = trim($payload);
+        if (! preg_match('/^GI1:([NQ]):(['.self::CODE_ALPHABET.']{32})$/D', $payload, $matches)) {
+            return null;
+        }
+
+        return ['type' => $matches[1] === 'N' ? 'nfc' : 'qr', 'code' => $matches[2]];
+    }
+
+    public function resolveNfcPayload(string $payload): ?AttendancePoint
+    {
+        $parsed = $this->parsePayload($payload);
+
+        return $parsed && $parsed['type'] === 'nfc' ? $this->resolveNfcToken($parsed['code']) : null;
+    }
+
+    public function resolveQrPayload(string $payload): ?AttendancePoint
+    {
+        $parsed = $this->parsePayload($payload);
+
+        return $parsed && $parsed['type'] === 'qr' ? $this->resolveQrToken($parsed['code']) : null;
     }
 
     public function hashToken(string $token): string
@@ -46,10 +83,12 @@ class AttendancePointTokenService
     {
         $credentials = [];
         if ($point->nfc_token_hash === null) {
-            $credentials['nfc_token'] = $this->regenerateNfc($point);
+            $credentials['nfc_token'] = $code = $this->regenerateNfc($point);
+            $credentials['nfc_payload'] = 'GI1:N:'.$code;
         }
         if ($point->qr_token_hash === null) {
-            $credentials['qr_token'] = $this->regenerateQr($point);
+            $credentials['qr_token'] = $code = $this->regenerateQr($point);
+            $credentials['qr_payload'] = 'GI1:Q:'.$code;
         }
 
         return $credentials;
@@ -69,6 +108,16 @@ class AttendancePointTokenService
         $point->update(['qr_token_hash' => $this->hashToken($token), 'qr_token_prefix' => substr($token, 0, 8)]);
 
         return $token;
+    }
+
+    public function regenerateNfcPayload(AttendancePoint $point): string
+    {
+        return 'GI1:N:'.$this->regenerateNfc($point);
+    }
+
+    public function regenerateQrPayload(AttendancePoint $point): string
+    {
+        return 'GI1:Q:'.$this->regenerateQr($point);
     }
 
     public function resolveNfcToken(string $token): ?AttendancePoint
@@ -105,5 +154,16 @@ class AttendancePointTokenService
         $point = AttendancePoint::query()->with('site')->where($column, $expected)->first();
 
         return $point && is_string($point->{$column}) && hash_equals($point->{$column}, $expected) ? $point : null;
+    }
+
+    private function generateCredentialCode(): string
+    {
+        $code = '';
+        $max = strlen(self::CODE_ALPHABET) - 1;
+        for ($i = 0; $i < 32; $i++) {
+            $code .= self::CODE_ALPHABET[random_int(0, $max)];
+        }
+
+        return $code;
     }
 }

@@ -23,6 +23,13 @@ class InitializeTenantBySlug
             return $next($request);
         }
 
+        if ($this->tenantManager->hasCurrent()) {
+            abort_unless($this->tenantManager->current()?->slug === $slug, 404);
+            URL::defaults(['tenant' => $slug]);
+
+            return $next($request);
+        }
+
         $tenant = Tenant::query()
             ->where('slug', $slug)
             ->where('status', 'active')

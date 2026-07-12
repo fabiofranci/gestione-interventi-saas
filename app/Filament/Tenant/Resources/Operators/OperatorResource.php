@@ -5,9 +5,13 @@ namespace App\Filament\Tenant\Resources\Operators;
 use App\Filament\Tenant\Resources\Operators\Pages\CreateOperator;
 use App\Filament\Tenant\Resources\Operators\Pages\EditOperator;
 use App\Filament\Tenant\Resources\Operators\Pages\ListOperators;
+use App\Filament\Tenant\Resources\Operators\RelationManagers\DevicesRelationManager;
 use App\Filament\Tenant\Resources\Operators\RelationManagers\InterventionsRelationManager;
 use App\Models\Operator;
+use App\Models\TenantUser;
+use App\Services\TenantUserAccessService;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -69,6 +73,8 @@ class OperatorResource extends Resource
                 TextColumn::make('name')->label('Nome')->searchable(['name', 'fiscal_code']),
                 TextColumn::make('employee_code')->label('Codice dipendente')->searchable(),
                 TextColumn::make('email')->label('Email')->searchable(),
+                TextColumn::make('tenantUser.email')->label('Email accesso')->placeholder('Non configurata'),
+                TextColumn::make('tenant_user_id')->label('Accesso')->badge()->formatStateUsing(fn ($state): string => $state ? 'Accesso configurato' : 'Accesso mancante')->color(fn ($state): string => $state ? 'success' : 'danger'),
                 TextColumn::make('phone')->label('Telefono'),
                 IconColumn::make('active')->label('Attivo')->boolean(),
                 TextColumn::make('created_at')->label('Creato il')->dateTime('d/m/Y H:i')->sortable()->toggleable(),
@@ -79,6 +85,10 @@ class OperatorResource extends Resource
             ])
             ->recordActions([
                 EditAction::make()->label('Modifica'),
+                Action::make('create_access')->label('Crea accesso')->visible(fn (Operator $record): bool => ! $record->tenant_user_id)->schema([TextInput::make('email')->email()->required(), TextInput::make('password')->password()->confirmed()->required()->minLength(8), TextInput::make('password_confirmation')->password()->required()])->action(fn (Operator $record, array $data) => app(TenantUserAccessService::class)->createAccessForOperator($record, ['name' => $record->name, 'email' => $data['email'], 'password' => $data['password'], 'active' => true])),
+                Action::make('associate_access')->label('Associa utente')->visible(fn (Operator $record): bool => ! $record->tenant_user_id)->schema([Select::make('tenant_user_id')->label('Utente esistente')->options(fn () => TenantUser::query()->where('is_admin', false)->whereDoesntHave('operator')->pluck('email', 'id'))->required()->searchable()])->action(fn (Operator $record, array $data) => app(TenantUserAccessService::class)->associate($record, TenantUser::query()->findOrFail($data['tenant_user_id']))),
+                Action::make('reset_password')->label('Reimposta password')->visible(fn (Operator $record): bool => (bool) $record->tenant_user_id)->schema([TextInput::make('password')->password()->confirmed()->required()->minLength(8), TextInput::make('password_confirmation')->password()->required()])->action(fn (Operator $record, array $data) => app(TenantUserAccessService::class)->resetPassword($record->tenantUser, $data['password'])),
+                Action::make('disable_access')->label('Disattiva accesso')->color('danger')->requiresConfirmation()->visible(fn (Operator $record): bool => (bool) $record->tenantUser?->active)->action(fn (Operator $record) => app(TenantUserAccessService::class)->disable($record)),
                 DeleteAction::make()->label('Elimina'),
                 RestoreAction::make()->label('Ripristina'),
             ])
@@ -94,6 +104,7 @@ class OperatorResource extends Resource
     {
         return [
             InterventionsRelationManager::class,
+            DevicesRelationManager::class,
         ];
     }
 

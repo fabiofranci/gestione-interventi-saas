@@ -11,12 +11,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['client_id', 'name', 'address', 'city', 'postal_code', 'province', 'latitude', 'longitude', 'allowed_radius_meters', 'require_gps', 'allow_nfc', 'allow_qr', 'active', 'contact_name', 'contact_phone', 'access_instructions', 'notes'])]
+#[Fillable(['client_id', 'name', 'address', 'city', 'postal_code', 'province', 'latitude', 'longitude', 'allowed_radius_meters', 'require_gps', 'allow_nfc', 'allow_qr', 'active', 'contact_name', 'contact_phone', 'access_instructions', 'notes', 'geocoded_at', 'geocoding_provider', 'geocoding_display_name', 'coordinates_source', 'coordinates_verified_at', 'coordinates_verified_by'])]
 class Site extends Model
 {
     use BelongsToTenantDatabase, SoftDeletes;
 
     protected $connection = 'tenant';
+
+    protected static function booted(): void
+    {
+        static::updating(function (Site $site): void {
+            if ($site->isDirty(['address', 'city', 'postal_code', 'province']) && $site->getOriginal('geocoded_at')) {
+                $site->coordinates_verified_at = null;
+            }
+        });
+    }
 
     public function client(): BelongsTo
     {
@@ -57,6 +66,8 @@ class Site extends Model
             'allow_nfc' => 'boolean',
             'allow_qr' => 'boolean',
             'active' => 'boolean',
+            'geocoded_at' => 'datetime',
+            'coordinates_verified_at' => 'datetime',
         ];
     }
 }

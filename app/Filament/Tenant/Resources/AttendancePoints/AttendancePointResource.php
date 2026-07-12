@@ -51,10 +51,10 @@ class AttendancePointResource extends Resource
                 self::notifyTokens($record, $tokens);
             }),
             Action::make('nfc')->label('Rigenera NFC')->requiresConfirmation()->action(function (AttendancePoint $record): void {
-                self::notifyTokens($record, ['nfc_token' => app(AttendancePointTokenService::class)->regenerateNfc($record)]);
+                self::notifyTokens($record, ['nfc_payload' => app(AttendancePointTokenService::class)->regenerateNfcPayload($record)]);
             }),
             Action::make('qr')->label('Rigenera QR')->requiresConfirmation()->action(function (AttendancePoint $record): void {
-                self::notifyTokens($record, ['qr_token' => app(AttendancePointTokenService::class)->regenerateQr($record)]);
+                self::notifyTokens($record, ['qr_payload' => app(AttendancePointTokenService::class)->regenerateQrPayload($record)]);
             }),
             Action::make('disable_nfc')->label('Disattiva NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['nfc_enabled' => false])),
             Action::make('disable_qr')->label('Disattiva QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['qr_enabled' => false])),
@@ -68,13 +68,16 @@ class AttendancePointResource extends Resource
     {
         $lines = [];
         foreach (['nfc', 'qr'] as $type) {
-            if ($token = $tokens[$type.'_token'] ?? null) {
+            $payload = $tokens[$type.'_payload'] ?? (($token = $tokens[$type.'_token'] ?? null) ? 'GI1:'.($type === 'nfc' ? 'N' : 'Q').':'.$token : null);
+            if ($payload) {
+                $parsed = app(AttendancePointTokenService::class)->parsePayload($payload);
                 if ($type === 'qr') {
-                    session()->put("attendance_plain_qr.{$point->id}", $token);
-                } $lines[] = strtoupper($type).': '.secure_url(route('attendance.credential.show', ['type' => $type, 'token' => $token], false));
+                    session()->put("attendance_plain_qr.{$point->id}", $parsed['code']);
+                }
+                $lines[] = strtoupper($type).' ('.strlen($payload).' byte): '.$payload;
             }
         }
-        Notification::make()->title('Credenziali visibili una sola volta')->body($lines ? implode("\n", $lines) : 'Credenziali già presenti.')->persistent()->success()->send();
+        Notification::make()->title('Payload visibili una sola volta')->body($lines ? implode("\n", $lines) : 'Credenziali già presenti.')->persistent()->success()->send();
     }
 
     public static function getPages(): array

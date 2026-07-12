@@ -33,11 +33,13 @@ class CreateAttendancePoint extends Command
                 return self::FAILURE;
             }
             ['point' => $point, 'nfc_token' => $nfc, 'qr_token' => $qr] = $tokens->createForSite($site, ['name' => $this->option('name') ?: $site->name]);
+            $nfcPayload = 'GI1:N:'.$nfc;
+            $qrPayload = 'GI1:Q:'.$qr;
             $nfcUrl = url("/t/{$tenant->slug}/timbra/nfc/{$nfc}");
             $qrUrl = url("/t/{$tenant->slug}/timbra/qr/{$qr}");
             $label = url("/t/{$tenant->slug}/admin/attendance-points/{$point->id}/label");
             $this->warn('Conserva ora le credenziali: non saranno più recuperabili.');
-            $this->table(['Punto', 'Token NFC', 'URL NFC', 'Token QR', 'URL QR', 'Targhetta admin'], [[$point->name, $nfc, $nfcUrl, $qr, $qrUrl, $label]]);
+            $this->table(['Punto', 'Payload NFC', 'Byte', 'Payload QR', 'Byte', 'URL legacy NFC', 'URL legacy QR', 'Targhetta admin'], [[$point->name, $nfcPayload, strlen($nfcPayload), $qrPayload, strlen($qrPayload), $nfcUrl, $qrUrl, $label]]);
 
             return self::SUCCESS;
         } catch (Throwable $e) {

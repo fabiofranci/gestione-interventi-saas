@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Tenant\Pages\CalendarioInterventi;
+use App\Filament\Tenant\Pages\DemoPreparation;
 use App\Filament\Tenant\Resources\AttendancePoints\AttendancePointResource;
 use App\Filament\Tenant\Resources\AttendanceRecords\AttendanceRecordResource;
 use App\Filament\Tenant\Resources\AttendanceScans\AttendanceScanResource;
@@ -10,9 +11,11 @@ use App\Filament\Tenant\Resources\Clients\ClientResource;
 use App\Filament\Tenant\Resources\Interventions\InterventionResource;
 use App\Filament\Tenant\Resources\Operators\OperatorResource;
 use App\Filament\Tenant\Resources\Sites\SiteResource;
+use App\Filament\Tenant\Resources\TenantUsers\TenantUserResource;
 use App\Filament\Tenant\Widgets\InterventionStatsWidget;
 use App\Filament\Tenant\Widgets\LatestAttendanceAnomaliesWidget;
 use App\Http\Middleware\InitializeTenantBySlug;
+use App\Http\Middleware\PersistTenantSlugInSession;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -50,10 +53,12 @@ class TenantPanelProvider extends PanelProvider
                 SiteResource::class,
                 OperatorResource::class,
                 InterventionResource::class,
+                TenantUserResource::class,
             ])
             ->pages([
                 Dashboard::class,
                 CalendarioInterventi::class,
+                DemoPreparation::class,
             ])
             ->widgets([
                 AccountWidget::class,
@@ -65,6 +70,7 @@ class TenantPanelProvider extends PanelProvider
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 InitializeTenantBySlug::class,
+                PersistTenantSlugInSession::class,
                 AuthenticateSession::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
@@ -74,6 +80,7 @@ class TenantPanelProvider extends PanelProvider
             ])
             ->persistentMiddleware([
                 InitializeTenantBySlug::class,
+                PersistTenantSlugInSession::class,
             ])
             ->authMiddleware([
                 Authenticate::class,

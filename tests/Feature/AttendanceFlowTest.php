@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Exceptions\InvalidAttendance;
+use App\Filament\Tenant\Pages\DemoPreparation;
+use App\Filament\Tenant\Resources\TenantUsers\TenantUserResource;
 use App\Http\Middleware\InitializeTenantBySlug;
 use App\Http\Middleware\PersistTenantSlugInSession;
 use App\Models\AttendanceRecord;
@@ -16,16 +18,24 @@ use App\Models\Tenant;
 use App\Models\TenantUser;
 use App\Services\AttendancePointTokenService;
 use App\Services\AttendanceService;
+use App\Services\GeocodingService;
 use App\Services\GeoDistanceService;
 use App\Services\QrCodeService;
 use App\Services\TenantManager;
+use App\Services\TenantUserAccessService;
 use Carbon\Carbon;
+use Filament\Facades\Filament;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class AttendanceFlowTest extends TestCase
@@ -65,6 +75,25 @@ class AttendanceFlowTest extends TestCase
         $this->assertNull($service->resolveNfcToken($nfc));
         $this->assertTrue($service->resolveNfcToken($new)->is($point));
         $this->assertTrue($service->resolveQrToken($qr)->is($point));
+    }
+
+    public function test_versioned_payloads_are_distinct_parsed_and_type_safe(): void
+    {
+        [, $site] = $this->data('payloads');
+        $service = app(AttendancePointTokenService::class);
+        ['point' => $point] = $service->createForSite($site);
+        $nfc = $service->regenerateNfcPayload($point);
+        $qr = $service->regenerateQrPayload($point);
+
+        $this->assertMatchesRegularExpression('/^GI1:N:[23456789ABCDEFGHJKMNPQRSTVWXYZ]{32}$/', $nfc);
+        $this->assertMatchesRegularExpression('/^GI1:Q:[23456789ABCDEFGHJKMNPQRSTVWXYZ]{32}$/', $qr);
+        $this->assertSame('nfc', $service->parsePayload($nfc)['type']);
+        $this->assertTrue($service->resolveNfcPayload($nfc)->is($point));
+        $this->assertNull($service->resolveNfcPayload($qr));
+        $this->assertNull($service->resolveQrPayload($nfc));
+        $altered = substr($nfc, 0, -1).(str_ends_with($nfc, '2') ? '3' : '2');
+        $this->assertNull($service->resolveNfcPayload($altered));
+        $this->assertDatabaseMissing('attendance_points', ['nfc_token_hash' => $nfc], 'tenant');
     }
 
     public function test_haversine_distance(): void
@@ -164,6 +193,14 @@ class AttendanceFlowTest extends TestCase
         $this->assertSame("\x89PNG", substr($png, 0, 4));
     }
 
+    public function test_qr_generator_accepts_text_payload_without_url(): void
+    {
+        $payload = app(AttendancePointTokenService::class)->generateQrPayload();
+        $svg = app(QrCodeService::class)->svg($payload);
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertStringNotContainsString('https://', $payload);
+    }
+
     public function test_printable_label_requires_tenant_admin(): void
     {
         [$tenant, $site, , $user] = $this->data('label');
@@ -176,7 +213,37 @@ class AttendanceFlowTest extends TestCase
         $admin = $user->refresh();
         app(TenantManager::class)->forget();
         auth()->forgetGuards();
-        $this->actingAs($admin, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertOk()->assertSee('Avvicina il telefono');
+        $this->actingAs($admin, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertOk()->assertSee('Apri l’app Gestione Interventi');
+    }
+
+    public function test_payload_resolution_endpoint_requires_auth_and_creates_only_preview(): void
+    {
+        [$tenant, $site, , $user] = $this->data('resolve');
+        ['nfc_payload' => $payload] = app(AttendancePointTokenService::class)->createForSite($site);
+        app(TenantManager::class)->forget();
+        $url = "/t/{$tenant->slug}/operatore/credentials/resolve";
+        $this->postJson($url, ['payload' => $payload])->assertRedirect("/t/{$tenant->slug}/operatore/login");
+        auth()->forgetGuards();
+        $this->actingAs($user, 'tenant_web')->postJson($url, ['payload' => $payload])->assertOk()->assertJsonPath('credential_type', 'nfc')->assertJsonPath('site.name', 'Sede');
+        app(TenantManager::class)->initialize($tenant);
+        $this->assertSame(1, AttendanceScan::count());
+        $this->assertSame(0, AttendanceRecord::count());
+    }
+
+    public function test_payload_resolution_rejects_user_without_operator_and_inactive_point(): void
+    {
+        [$tenant, $site, , $user] = $this->data('resolve-errors');
+        ['point' => $point, 'qr_payload' => $payload] = app(AttendancePointTokenService::class)->createForSite($site);
+        $orphan = TenantUser::create(['name' => 'Orfano', 'email' => 'orphan@test.local', 'password' => 'test-password', 'active' => true]);
+        app(TenantManager::class)->forget();
+        $url = "/t/{$tenant->slug}/operatore/credentials/resolve";
+        $this->actingAs($orphan, 'tenant_web')->postJson($url, ['payload' => $payload])->assertForbidden();
+        app(TenantManager::class)->initialize($tenant);
+        $point->update(['active' => false]);
+        $activeUser = $user->refresh();
+        app(TenantManager::class)->forget();
+        auth()->forgetGuards();
+        $this->actingAs($activeUser, 'tenant_web')->postJson($url, ['payload' => $payload])->assertStatus(410);
     }
 
     public function test_correction_preserves_original_attendance_record(): void
@@ -231,6 +298,143 @@ class AttendanceFlowTest extends TestCase
 
         $this->assertNotContains(InitializeTenantBySlug::class, $middleware);
         $this->get('/admin')->assertRedirect('/admin/login');
+    }
+
+    public function test_admin_can_create_hashed_tenant_user_and_operator_access_together(): void
+    {
+        $this->data('access-service');
+        $user = TenantUser::create(['name' => 'Utente', 'email' => 'utente@test.local', 'password' => 'secret-password', 'active' => true]);
+        $this->assertTrue(Hash::check('secret-password', $user->password));
+        $this->assertNotSame('secret-password', $user->password);
+
+        $operator = app(TenantUserAccessService::class)->createOperatorAndAccess(['name' => 'Nuovo Operatore', 'email' => 'accesso@test.local', 'password' => 'another-password', 'active' => true], ['phone' => '3331234567']);
+        $this->assertNotNull($operator->tenant_user_id);
+        $this->assertSame('accesso@test.local', $operator->tenantUser->email);
+        $this->assertTrue(Hash::check('another-password', $operator->tenantUser->password));
+    }
+
+    public function test_duplicate_access_email_is_rejected_and_access_can_be_disabled(): void
+    {
+        $this->data('access-rules');
+        $operator = Operator::create(['name' => 'Operatore senza accesso', 'active' => true]);
+        TenantUser::create(['name' => 'Esistente', 'email' => 'duplicate@test.local', 'password' => 'password-test', 'active' => true]);
+        try {
+            app(TenantUserAccessService::class)->createAccessForOperator($operator, ['name' => $operator->name, 'email' => 'duplicate@test.local', 'password' => 'password-test', 'active' => true]);
+            $this->fail('Email duplicata accettata.');
+        } catch (ValidationException) {
+            $this->assertTrue(true);
+        }
+        $access = app(TenantUserAccessService::class)->createAccessForOperator($operator, ['name' => $operator->name, 'email' => 'operator-access@test.local', 'password' => 'password-test', 'active' => true]);
+        app(TenantUserAccessService::class)->disable($operator->refresh());
+        $this->assertFalse($access->refresh()->active);
+        $this->assertFalse($operator->refresh()->active);
+    }
+
+    public function test_demo_preparation_checklist_and_resources_are_tenant_only(): void
+    {
+        [$tenant, $site] = $this->data('demo-checklist');
+        app(AttendancePointTokenService::class)->createForSite($site);
+        URL::defaults(['tenant' => $tenant->slug]);
+        Filament::setCurrentPanel(Filament::getPanel('tenant'));
+        $items = app(DemoPreparation::class)->checklist();
+        $this->assertCount(10, $items);
+        $this->assertTrue(collect($items)->contains(fn (array $item): bool => $item['label'] === 'Almeno un payload NFC' && $item['complete']));
+        $this->assertContains(TenantUserResource::class, Filament::getPanel('tenant')->getResources());
+        $this->assertNotContains(TenantUserResource::class, Filament::getPanel('admin')->getResources());
+    }
+
+    public function test_geocoding_service_uses_structured_cached_nominatim_query_and_limits_results(): void
+    {
+        Cache::flush();
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response(collect(range(1, 7))->map(fn (int $id): array => ['lat' => '43.84', 'lon' => '10.50', 'display_name' => "Risultato {$id}", 'place_id' => $id, 'osm_type' => 'way', 'osm_id' => $id, 'importance' => .8, 'address' => ['city' => 'Lucca']])->all())]);
+        $service = app(GeocodingService::class);
+        $query = ['street' => 'Via Roma 25', 'city' => 'Lucca', 'postalcode' => '55100', 'state' => 'LU'];
+        $this->assertCount(5, $service->search($query));
+        $this->assertCount(5, $service->search($query));
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request): bool => $request['street'] === 'Via Roma 25' && $request['city'] === 'Lucca' && $request['limit'] === 5 && $request['countrycodes'] === 'it' && $request->hasHeader('User-Agent'));
+    }
+
+    public function test_geocoding_endpoints_require_admin_and_update_only_current_tenant_site(): void
+    {
+        [$tenant, $site, , $user] = $this->data('geocoding-endpoint');
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response(['lat' => '43.8500', 'lon' => '10.5100', 'display_name' => 'Via rilevata, Lucca', 'place_id' => 1, 'osm_type' => 'way', 'osm_id' => 2, 'importance' => .9, 'address' => ['road' => 'Via rilevata', 'city' => 'Lucca']])]);
+        app(TenantManager::class)->forget();
+        $base = "/t/{$tenant->slug}/admin/sites/{$site->id}";
+        $this->actingAs($user, 'tenant_web')->postJson("{$base}/geocoding/search")->assertForbidden();
+        app(TenantManager::class)->initialize($tenant);
+        $user->update(['is_admin' => true]);
+        $admin = $user->refresh();
+        app(TenantManager::class)->forget();
+        auth()->forgetGuards();
+        $this->actingAs($admin, 'tenant_web')->postJson("{$base}/coordinates", ['latitude' => 43.85, 'longitude' => 10.51, 'source' => 'map_marker', 'verify' => true])->assertOk();
+        app(TenantManager::class)->initialize($tenant);
+        $this->assertSame('43.8500000', $site->refresh()->latitude);
+        $this->assertSame('map_marker', $site->coordinates_source);
+        $this->assertNotNull($site->coordinates_verified_at);
+    }
+
+    public function test_address_change_and_reverse_geocoding_do_not_silently_replace_coordinates_or_address(): void
+    {
+        [, $site] = $this->data('geocoding-address');
+        $site->update(['latitude' => 43.84, 'longitude' => 10.50, 'geocoded_at' => now(), 'coordinates_verified_at' => now(), 'address' => 'Via Originale 1']);
+        $site->update(['address' => 'Via Nuova 2']);
+        $this->assertSame('43.8400000', $site->refresh()->latitude);
+        $this->assertNull($site->coordinates_verified_at);
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response(['lat' => '43.84', 'lon' => '10.50', 'display_name' => 'Altro indirizzo', 'address' => ['road' => 'Altro']])]);
+        app(GeocodingService::class)->reverse(43.84, 10.50);
+        $this->assertSame('Via Nuova 2', $site->refresh()->address);
+    }
+
+    public function test_geocoding_reports_unsupported_provider_and_remote_failure(): void
+    {
+        Cache::flush();
+        config(['geocoding.provider' => 'unsupported']);
+
+        try {
+            app(GeocodingService::class)->search(['street' => 'Via Roma 1', 'city' => 'Lucca']);
+            $this->fail('Provider non supportato accettato.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Provider di geocodifica non supportato.', $exception->getMessage());
+        }
+
+        config(['geocoding.provider' => 'nominatim']);
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response([], 503)]);
+
+        try {
+            app(GeocodingService::class)->search(['street' => 'Via Roma 2', 'city' => 'Lucca']);
+            $this->fail('Errore remoto non segnalato.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Servizio di geocodifica temporaneamente non disponibile.', $exception->getMessage());
+        }
+    }
+
+    public function test_geocoding_routes_are_tenant_admin_only_rate_limited_and_absent_from_central_panel(): void
+    {
+        [$tenant, $site, , $user] = $this->data('geocoding-routes');
+        $user->update(['is_admin' => true]);
+        $admin = $user->refresh();
+        Http::fake(['nominatim.openstreetmap.org/*' => Http::response([])]);
+        app(TenantManager::class)->forget();
+        auth()->forgetGuards();
+        $url = "/t/{$tenant->slug}/admin/sites/{$site->id}/geocoding/search";
+        $this->actingAs($admin, 'tenant_web');
+
+        foreach (range(1, 10) as $request) {
+            $this->postJson($url)->assertOk();
+        }
+        $this->postJson($url)->assertTooManyRequests();
+        $this->postJson("/admin/sites/{$site->id}/geocoding/search")->assertNotFound();
+    }
+
+    public function test_site_map_has_no_autocomplete_or_automatic_reverse_geocoding(): void
+    {
+        $javascript = file_get_contents(resource_path('js/site-map.js'));
+
+        $this->assertStringNotContainsString("addEventListener('input'", $javascript);
+        $this->assertStringContainsString("marker.on('dragend', event => setPosition", $javascript);
+        $this->assertStringContainsString("root.querySelector('[data-reverse]').addEventListener('click'", $javascript);
+        $this->assertStringNotContainsString('watchPosition', $javascript);
     }
 
     private function data(string $slug): array

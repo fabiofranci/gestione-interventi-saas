@@ -1,4 +1,11 @@
 @import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+.site-map-canvas { height: 420px; border-radius: .75rem; z-index: 0; }
+.site-map-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.site-map-actions button, .site-map-result { border-radius: .5rem; padding: .65rem .9rem; background: #0f766e; color: white; font-weight: 600; }
+.site-map-result { display: block; width: 100%; margin-top: .5rem; text-align: left; background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
+.site-map-result small { display: block; margin-top: .25rem; color: #64748b; }
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';

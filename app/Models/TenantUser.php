@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable(['name', 'email', 'password', 'is_admin', 'active'])]
 #[Hidden(['password', 'remember_token'])]
@@ -19,6 +20,18 @@ class TenantUser extends Authenticatable implements FilamentUser
     protected $connection = 'tenant';
 
     protected $table = 'users';
+
+    protected static function booted(): void
+    {
+        static::updating(function (TenantUser $user): void {
+            if ($user->is_admin && $user->isDirty('active') && ! $user->active && static::query()->where('is_admin', true)->where('active', true)->whereKeyNot($user->id)->doesntExist()) {
+                throw ValidationException::withMessages(['active' => 'Non puoi disattivare l’unico amministratore tenant attivo.']);
+            }
+            if ((bool) $user->getRawOriginal('is_admin') && $user->isDirty('is_admin') && ! $user->is_admin && static::query()->where('is_admin', true)->where('active', true)->whereKeyNot($user->id)->doesntExist()) {
+                throw ValidationException::withMessages(['is_admin' => 'Deve rimanere almeno un amministratore tenant attivo.']);
+            }
+        });
+    }
 
     public function operator(): HasOne
     {

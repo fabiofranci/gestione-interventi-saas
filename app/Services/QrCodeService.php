@@ -12,22 +12,22 @@ use InvalidArgumentException;
 
 class QrCodeService
 {
-    public function svg(string $url, int $size = 360): string
+    public function svg(string $content, int $size = 360): string
     {
-        return (new SvgWriter)->write($this->qr($url, $size))->getString();
+        return (new SvgWriter)->write($this->qr($content, $size))->getString();
     }
 
-    public function png(string $url, int $size = 900): string
+    public function png(string $content, int $size = 900): string
     {
-        return (new PngWriter)->write($this->qr($url, $size))->getString();
+        return (new PngWriter)->write($this->qr($content, $size))->getString();
     }
 
-    private function qr(string $url, int $size): QrCode
+    private function qr(string $content, int $size): QrCode
     {
-        if (! str_starts_with($url, 'https://')) {
-            throw new InvalidArgumentException('Il QR code accetta esclusivamente URL HTTPS.');
+        if (! str_starts_with($content, 'https://') && ! preg_match('/^GI1:Q:[23456789ABCDEFGHJKMNPQRSTVWXYZ]{32}$/D', $content)) {
+            throw new InvalidArgumentException('Il QR code accetta payload GI1:Q oppure URL HTTPS legacy.');
         }
 
-        return new QrCode(data: $url, encoding: new Encoding('UTF-8'), errorCorrectionLevel: ErrorCorrectionLevel::Medium, size: $size, margin: 24, roundBlockSizeMode: RoundBlockSizeMode::Margin);
+        return new QrCode(data: $content, encoding: new Encoding('UTF-8'), errorCorrectionLevel: ErrorCorrectionLevel::Medium, size: $size, margin: 24, roundBlockSizeMode: RoundBlockSizeMode::Margin);
     }
 }

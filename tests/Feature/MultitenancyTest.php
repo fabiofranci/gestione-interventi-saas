@@ -10,6 +10,7 @@ use App\Services\TenantManager;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -134,7 +135,31 @@ class MultitenancyTest extends TestCase
     {
         $this->createTenant();
 
-        $this->get('/t/modo-service-demo/admin/login')->assertOk();
+        $this->get('/t/modo-service-demo/admin/login')->assertOk()->assertSessionHas('tenant_slug', 'modo-service-demo');
+    }
+
+    public function test_nested_tenant_middleware_does_not_forget_outer_context(): void
+    {
+        $tenant = $this->createTenant();
+        $this->artisan('tenant:migrate', ['tenant' => $tenant->slug])->assertSuccessful();
+        app(TenantManager::class)->initialize($tenant);
+        $request = Request::create('/t/modo-service-demo/admin/login');
+        $request->setRouteResolver(function () {
+            $route = new \Illuminate\Routing\Route('GET', 't/{tenant}/admin/login', fn () => null);
+            $route->bind(request());
+            $route->setParameter('tenant', 'modo-service-demo');
+
+            return $route;
+        });
+
+        app(InitializeTenantBySlug::class)->handle($request, function () use ($tenant) {
+            $this->assertSame($tenant->database_name, DB::connection('tenant')->getDatabaseName());
+
+            return response()->noContent();
+        });
+
+        $this->assertTrue(app(TenantManager::class)->hasCurrent());
+        $this->assertSame($tenant->slug, app(TenantManager::class)->current()?->slug);
     }
 
     public function test_tenant_login_response_redirects_to_dashboard_with_the_tenant_slug(): void

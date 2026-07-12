@@ -35,10 +35,11 @@ class RegenerateAttendanceCredential extends Command
             if (! $this->confirm("Rigenerare la credenziale {$type} di {$point->name}? Il token attuale sarà invalidato.")) {
                 return self::SUCCESS;
             }
-            $token = $type === 'nfc' ? $tokens->regenerateNfc($point) : $tokens->regenerateQr($point);
-            $url = url("/t/{$tenant->slug}/timbra/{$type}/{$token}");
+            $payload = $type === 'nfc' ? $tokens->regenerateNfcPayload($point) : $tokens->regenerateQrPayload($point);
+            $code = $tokens->parsePayload($payload)['code'];
+            $url = url("/t/{$tenant->slug}/timbra/{$type}/{$code}");
             $this->warn('Nuova credenziale visibile una sola volta.');
-            $this->table(['Tipo', 'Token', 'URL'], [[strtoupper($type), $token, $url]]);
+            $this->table(['Tipo', 'Payload', 'Lunghezza', 'URL legacy'], [[strtoupper($type), $payload, strlen($payload), $url]]);
 
             return self::SUCCESS;
         } catch (Throwable $e) {

@@ -5,6 +5,7 @@ namespace App\Filament\Tenant\Resources\Sites;
 use App\Filament\Tenant\Resources\Sites\Pages\CreateSite;
 use App\Filament\Tenant\Resources\Sites\Pages\EditSite;
 use App\Filament\Tenant\Resources\Sites\Pages\ListSites;
+use App\Filament\Tenant\Resources\Sites\RelationManagers\AttendancePointsRelationManager;
 use App\Filament\Tenant\Resources\Sites\RelationManagers\InterventionsRelationManager;
 use App\Models\Site;
 use BackedEnum;
@@ -20,6 +21,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -69,6 +71,7 @@ class SiteResource extends Resource
                     TextInput::make('allowed_radius_meters')->label('Raggio consentito (metri)')->numeric()->required()->minValue(10)->maxValue(5000)->default(150),
                     Toggle::make('require_gps')->label('Richiedi GPS')->default(true),
                 ])->columns(2),
+                Section::make('Posizione del cantiere')->description('Mappa OpenStreetMap, geocodifica e verifica coordinate.')->schema([View::make('filament.tenant.resources.sites.site-map')])->columnSpanFull(),
                 Section::make('Timbrature')->schema([
                     Toggle::make('allow_nfc')->label('Consenti NFC')->default(true),
                     Toggle::make('allow_qr')->label('Consenti QR')->default(true),
@@ -120,6 +123,7 @@ class SiteResource extends Resource
     {
         return [
             InterventionsRelationManager::class,
+            AttendancePointsRelationManager::class,
         ];
     }
 

@@ -9,6 +9,8 @@ use App\Filament\Tenant\Resources\Interventions\Pages\EditIntervention;
 use App\Filament\Tenant\Resources\Interventions\Pages\ListInterventions;
 use App\Models\Client;
 use App\Models\Intervention;
+use App\Models\Operator;
+use App\Models\Site;
 use App\Services\InterventionService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -56,8 +58,9 @@ class InterventionResource extends Resource
         return $schema->components([
             Section::make('Dati principali')->schema([
                 TextInput::make('title')->label('Titolo')->required()->maxLength(255),
-                Select::make('site_id')->label('Cantiere')->relationship('site', 'name')->required()->searchable()->preload(),
-                Select::make('operator_id')->label('Operatore')->relationship('operator', 'name')->searchable()->preload(),
+                Select::make('client_filter')->label('Cliente')->options(fn () => Client::query()->orderBy('company_name')->pluck('company_name', 'id'))->live()->dehydrated(false),
+                Select::make('site_id')->label('Cantiere')->options(fn (Get $get) => Site::query()->active()->when($get('client_filter'), fn (Builder $query, $client) => $query->where('client_id', $client))->orderBy('name')->pluck('name', 'id'))->required()->searchable()->live(),
+                Select::make('operator_id')->label('Operatore')->options(fn () => Operator::query()->active()->orderBy('name')->pluck('name', 'id'))->searchable()->preload(),
                 Select::make('priority')->label('Priorità')->options(self::priorityOptions())->default(InterventionPriority::Normal->value)->required(),
                 Select::make('status')->label('Stato')->options(self::statusOptions())->disabled()->dehydrated()->default(InterventionStatus::Scheduled->value),
                 Textarea::make('description')->label('Descrizione')->columnSpanFull(),
@@ -110,6 +113,16 @@ class InterventionResource extends Resource
                 Action::make('start')->label('Avvia')->icon(Heroicon::OutlinedPlay)->color('success')->visible(fn (Intervention $record): bool => $record->canStart())->requiresConfirmation()->action(fn (Intervention $record) => app(InterventionService::class)->start($record, Filament::auth()->user())),
                 Action::make('complete')->label('Completa')->icon(Heroicon::OutlinedCheck)->color('success')->visible(fn (Intervention $record): bool => $record->canComplete())->schema([Textarea::make('completion_notes')->label('Note completamento')])->action(fn (Intervention $record, array $data) => app(InterventionService::class)->complete($record, $data['completion_notes'] ?? null, Filament::auth()->user())),
                 Action::make('cancel')->label('Annulla')->icon(Heroicon::OutlinedXMark)->color('danger')->visible(fn (Intervention $record): bool => in_array($record->status, [InterventionStatus::Scheduled, InterventionStatus::InProgress], true))->schema([Textarea::make('reason')->label('Motivazione')->required()])->action(fn (Intervention $record, array $data) => app(InterventionService::class)->cancel($record, $data['reason'], Filament::auth()->user())),
+                Action::make('duplicate')->label('Duplica')->icon(Heroicon::OutlinedDocumentDuplicate)->requiresConfirmation()->action(function (Intervention $record): void {
+                    $copy = $record->replicate(['actual_start', 'actual_end', 'completion_notes', 'cancelled_at', 'cancellation_reason']);
+                    $copy->title .= ' (copia)';
+                    $copy->scheduled_start = $record->scheduled_start->copy()->addDay();
+                    $copy->scheduled_end = $record->scheduled_end->copy()->addDay();
+                    $copy->status = InterventionStatus::Scheduled;
+                    $copy->created_by = Filament::auth()->id();
+                    $copy->updated_by = Filament::auth()->id();
+                    $copy->save();
+                }),
                 DeleteAction::make()->label('Elimina'),
                 RestoreAction::make()->label('Ripristina'),
             ])

@@ -30,9 +30,14 @@ class CreateAttendancePoint extends CreateRecord
     protected function afterCreate(): void
     {
         session()->put("attendance_plain_qr.{$this->record->id}", $this->plainTokens['qr']);
-        $nfcUrl = secure_url(route('attendance.credential.show', ['type' => 'nfc', 'token' => $this->plainTokens['nfc']], false));
-        $qrUrl = secure_url(route('attendance.credential.show', ['type' => 'qr', 'token' => $this->plainTokens['qr']], false));
-        Notification::make()->title('Credenziali visibili una sola volta')->body("NFC: {$nfcUrl}\nQR: {$qrUrl}")->persistent()->success()->send();
+        $nfcPayload = 'GI1:N:'.$this->plainTokens['nfc'];
+        $qrPayload = 'GI1:Q:'.$this->plainTokens['qr'];
+        Notification::make()->title('Payload visibili una sola volta')->body("NFC ({$this->payloadBytes($nfcPayload)} byte): {$nfcPayload}\nQR ({$this->payloadBytes($qrPayload)} byte): {$qrPayload}")->persistent()->success()->send();
         $this->plainTokens = [];
+    }
+
+    private function payloadBytes(string $payload): int
+    {
+        return strlen($payload);
     }
 }
