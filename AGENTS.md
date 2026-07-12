@@ -15,8 +15,12 @@ La priorità è consolidare una demo realmente utilizzabile da smartphone per Mo
 - MariaDB
 - Apache con PHP-FPM
 - Vite
-- PWA web operatore
+- PWA operatore mobile-first
+- IndexedDB per dati operativi e coda offline
+- service worker
 - `endroid/qr-code` 6.0.9 per QR locali SVG e PNG
+- Web NFC tramite `NDEFReader` quando supportato
+- scanner QR interno alla PWA
 
 Non aggiungere dipendenze senza autorizzazione esplicita.
 
@@ -45,6 +49,27 @@ Il database centrale contiene esclusivamente dati di piattaforma: tenant, domini
 Il database tenant contiene tutti i dati operativi: utenti tenant, operatori, clienti, cantieri, interventi, punti e credenziali di timbratura, scansioni, timbrature, dispositivi, anomalie e impostazioni azienda.
 
 Non inserire mai dati operativi nel database centrale. Tutti i modelli operativi devono usare esplicitamente la connessione `tenant` e devono fallire se il tenant non è inizializzato.
+
+## Stato implementato
+
+Sono già presenti:
+
+- database centrale e database separati per tenant;
+- `TenantManager` e middleware tenant-aware;
+- autenticazione centrale, tenant e operatore;
+- pannello Filament centrale e pannello Filament tenant;
+- utenti tenant, operatori, clienti e cantieri;
+- interventi, calendario e dashboard;
+- `AttendancePoint`, `AttendanceRecord`, `AttendanceScan` e `OperatorDevice`;
+- acquisizione GPS e calcolo distanza;
+- anomalie strutturate e rettifiche amministrative non distruttive;
+- token NFC e QR distinti;
+- QR locali SVG e PNG;
+- targhetta HTML stampabile;
+- PWA operatore;
+- route pubbliche NFC/QR e route unificata legacy.
+
+La lettura NFC/QR interna, IndexedDB operativo e sincronizzazione offline descritti più avanti costituiscono l’architettura definitiva della demo ancora da completare.
 
 ## Pannelli e autenticazione
 
@@ -98,16 +123,46 @@ Non applicare il middleware tenant a `/admin`. Non usare route model binding ten
 
 La web app operatore è Blade mobile-first, separata da Filament e ottimizzata per smartphone. Mostra interventi giornalieri, dettaglio cantiere, stato e azioni esplicite di inizio e termine.
 
-La PWA comprende manifest, service worker e pagina offline informativa. La cache deve riguardare soltanto asset statici essenziali. Non intercettare o simulare offline login, POST o timbrature. Il funzionamento offline completo non fa parte della demo.
+La PWA comprende manifest, service worker, IndexedDB, stato online/offline, lettore NFC interno e scanner QR interno. Il service worker non deve inventare risposte di login o timbratura: gli eventi offline vengono accodati esplicitamente in IndexedDB e validati dal server alla sincronizzazione.
 
-## Credenziali NFC e QR
+Route principali:
+
+```text
+/admin
+/t/{tenant}/admin
+/t/{tenant}/operatore
+/t/{tenant}/operatore/*
+endpoint batch tenant-aware di sincronizzazione da implementare
+```
+
+Non documentare `/n/{code}` come architettura definitiva.
+
+## Login giornaliero e autorizzazione offline
+
+- Il primo accesso della giornata deve avvenire online.
+- L’operatore deve autenticarsi prima dell’inizio del turno.
+- Dopo il login la PWA riceve un’autorizzazione offline giornaliera firmata o verificabile dal server.
+- Non implementare login completamente offline né PIN locale nella demo.
+- Non salvare password o hash password nel browser.
+- L’autorizzazione offline scade a fine giornata o dopo una durata configurabile dal server.
+- Dopo la scadenza è obbligatorio un nuovo login online.
+- Una revoca utente o dispositivo deve invalidare l’uso offline alla prima sincronizzazione utile.
+
+## Credenziali e payload fisici NFC/QR
 
 Ogni `AttendancePoint` dispone di credenziali indipendenti:
 
 - NFC: `nfc_token_hash`, `nfc_token_prefix`, `nfc_last_used_at`;
 - QR: `qr_token_hash`, `qr_token_prefix`, `qr_last_used_at`.
 
-I token:
+Formato fisico definitivo:
+
+```text
+NFC: GI1:N:{codice-casuale}
+QR:  GI1:Q:{codice-casuale}
+```
+
+I codici:
 
 - sono casuali, indipendenti, non prevedibili e con almeno 32 byte di entropia;
 - non contengono dati sensibili o ID progressivi;
@@ -115,6 +170,12 @@ I token:
 - sono disponibili in chiaro solo durante creazione o rigenerazione;
 - non devono essere registrati integralmente nei log;
 - possono essere rigenerati o disattivati separatamente.
+- identificano un `AttendancePoint`;
+- non contengono URL, tenant, cantiere, operatore o ID progressivi;
+- usano `GI1` come versione del formato;
+- determinano il metodo tramite `N` oppure `Q`, mai tramite parametri modificabili.
+
+Il formato potrà essere affinato mantenendo il versionamento `GI1`.
 
 Rigenerare NFC non invalida QR e viceversa. Se il token QR viene perso deve essere rigenerato: non è recuperabile dal database.
 
@@ -135,21 +196,124 @@ Route legacy temporanea:
 
 La route legacy non deve essere usata per nuovi punti. Il metodo deriva dalla credenziale risolta, mai da un parametro query modificabile.
 
-## Flusso di scansione e timbratura
+Le route pubbliche esistenti sono temporanee/legacy. NFC e QR non devono più aprire il flusso operativo principale tramite browser o fotocamera di sistema.
 
-L’apertura di una credenziale valida:
+## Flusso operativo definitivo
 
-1. inizializza il tenant;
-2. risolve il token tramite hash;
-3. registra o recupera una `AttendanceScan` deduplicata;
-4. aggiorna l’ultimo utilizzo NFC o QR;
-5. richiede il login, se necessario;
-6. individua gli interventi compatibili;
-7. mostra `Inizia intervento` oppure `Termina intervento`.
+1. L’operatore apre la PWA.
+2. Effettua il login online giornaliero.
+3. Il sistema associa il `TenantUser` al relativo `Operator`.
+4. La PWA sincronizza i dati operativi necessari.
+5. L’operatore sceglie `Leggi NFC` oppure `Scansiona QR`.
+6. La PWA identifica localmente il punto di timbratura.
+7. Acquisisce la posizione GPS.
+8. Online invia immediatamente la timbratura al server.
+9. Offline salva l’evento in IndexedDB come `pending`.
+10. Al ritorno online sincronizza l’evento e lo sottopone alla validazione server.
 
-La scansione non deve creare automaticamente una timbratura. Solo il click esplicito dell’operatore crea un `AttendanceRecord`.
+La lettura deve avvenire esclusivamente dall’interno della PWA autenticata. L’operatore deve sempre confermare esplicitamente `Inizia intervento` o `Termina intervento`.
+
+La lettura del payload non deve creare automaticamente una timbratura.
 
 Disattivare `nfc_enabled` rifiuta NFC senza influire su QR. Disattivare `qr_enabled` rifiuta QR senza influire su NFC. Non mostrare dettagli del cantiere prima dell’autenticazione.
+
+## IndexedDB e dati precaricati
+
+Store previsti:
+
+```text
+offline_profile
+offline_authorization
+offline_interventions
+offline_sites
+offline_attendance_points
+offline_credentials
+pending_attendance_events
+sync_metadata
+```
+
+Precaricare soltanto:
+
+- operatore autenticato;
+- interventi assegnati per oggi e domani;
+- relativi cantieri, coordinate e raggio GPS;
+- relativi punti NFC/QR e hash delle credenziali;
+- istruzioni operative minime;
+- ultima sincronizzazione e scadenza dei dati.
+
+Non sincronizzare tutti i cantieri del tenant.
+
+Eliminare i dati locali al logout, cambio utente, cambio tenant, revoca dispositivo o scadenza prevista dalle politiche. Non salvare password o hash password in IndexedDB.
+
+## Lettura NFC interna
+
+- Avviare la lettura soltanto da un pulsante esplicito.
+- Usare `NDEFReader` quando Web NFC è supportato.
+- Accettare esclusivamente record testuali nel formato `GI1:N:`.
+- Confrontare localmente la credenziale tramite SHA-256.
+- Non effettuare lettura continua.
+- Offrire fallback QR o inserimento manuale controllato quando NFC non è disponibile.
+
+## Scanner QR interno
+
+- Usare la fotocamera direttamente dalla PWA.
+- Accettare esclusivamente payload `GI1:Q:`.
+- Non dipendere dalla fotocamera di sistema per il flusso principale.
+- Consentire uso offline per i codici precaricati.
+- Prevedere fallback manuale per test e dispositivi incompatibili.
+- Non usare servizi QR esterni.
+
+## Timbratura offline
+
+Un evento offline contiene almeno:
+
+```text
+client_event_uuid
+type: start | end
+intervention reference
+site reference
+attendance point reference
+credential_type: nfc | qr
+credential hash/reference
+client_recorded_at
+latitude
+longitude
+accuracy
+local_sequence
+device_token
+last_sync_at
+status: pending
+```
+
+Il server aggiunge `server_received_at`, ritardo di sincronizzazione, esito di validazione, anomalie ed eventuali conflitti. La sincronizzazione deve essere idempotente tramite `client_event_uuid` univoco.
+
+Una timbratura offline deve restare riconoscibile come tale e `pending` fino alla validazione server.
+
+## Timestamp online e offline
+
+- Online: `recorded_at` deriva esclusivamente dal server.
+- Offline: `client_recorded_at` viene conservato senza alterazioni.
+- `server_received_at` viene sempre impostato dal server alla ricezione.
+- Il server decide il `recorded_at` definitivo secondo le regole di validazione.
+- Non descrivere mai l’orario offline come certificato dal server.
+- Conservare sia ora dispositivo sia ora ricezione.
+- Rilevare scarti di orologio, ritardi e incoerenze temporali.
+
+## Sincronizzazione batch
+
+Realizzare un endpoint batch tenant-aware. Il server deve:
+
+- autenticare utente e dispositivo;
+- verificare l’autorizzazione offline giornaliera;
+- garantire idempotenza per evento;
+- ordinare gli eventi tramite sequenza e tempi disponibili;
+- controllare coerenza start/end;
+- verificare credenziale, punto, intervento e assegnazione;
+- ricalcolare sempre la distanza GPS;
+- rilevare dati locali obsoleti;
+- restituire un esito separato per ogni evento;
+- non modificare o eliminare eventi originali senza audit;
+- segnalare i conflitti senza risolverli silenziosamente.
 
 ## Registro AttendanceScan
 
@@ -197,6 +361,17 @@ duplicate_start
 end_without_start
 inactive_point
 invalid_credential
+offline_event
+offline_authorization_expired
+client_clock_mismatch
+client_time_before_last_sync
+sync_delayed
+duplicate_client_event
+offline_sequence_conflict
+credential_revoked_before_sync
+credential_revoked_after_client_time
+stale_intervention_data
+offline_gps_missing
 ```
 
 Regole demo:
@@ -224,9 +399,11 @@ Le timbrature non devono essere eliminate normalmente. La rettifica:
 
 ## GPS, privacy e valore probatorio
 
-Il GPS è un controllo aggiuntivo, non un metodo autonomo obbligatorio. Richiedere la posizione con `navigator.geolocation.getCurrentPosition` soltanto durante l’azione di timbratura.
+Il GPS è un controllo aggiuntivo, non un metodo autonomo obbligatorio. Acquisire la posizione soltanto al click esplicito di inizio o fine.
 
 Non usare tracking continuo, `watchPosition`, GPS in background, biometria o fingerprinting invasivo. Non tentare di leggere IMEI, MAC address, seriali o identificativi hardware non accessibili al browser.
+
+In modalità offline salvare coordinate e precisione insieme all’evento. Coordinate e raggio del sito sono disponibili localmente solo per feedback immediato; la distanza autorevole viene sempre ricalcolata dal server. Posizione mancante o poco precisa genera un’anomalia.
 
 Il browser può generare un token casuale persistente in `localStorage`; il server salva soltanto l’hash. Il dispositivo è un controllo informativo, non una prova assoluta.
 
@@ -238,13 +415,14 @@ NFC e QR statici non costituiscono da soli prova assoluta di presenza. La verifi
 - distanza dal cantiere;
 - dispositivo/browser;
 - intervento assegnato o compatibile;
-- timestamp generato dal server.
+- sequenza degli eventi;
+- timestamp client e server.
 
-Non fidarsi mai dell’orario o dello stato dichiarato dal client. Nessun tracking continuo.
+I payload statici possono essere copiati. Nessun singolo controllo certifica in modo assoluto la presenza. Le timbrature offline restano pending fino alla validazione server e i conflitti non devono essere risolti silenziosamente.
 
 ## QR locale e targhetta
 
-I QR sono generati localmente con `endroid/qr-code` 6.0.9. Non usare servizi esterni. Il contenuto deve essere esclusivamente un URL HTTPS generato dal server.
+I QR sono generati localmente con `endroid/qr-code` 6.0.9. Non usare servizi esterni. Per il flusso definitivo il contenuto fisico è esclusivamente il payload `GI1:Q:{codice-casuale}`. Gli URL HTTPS nei QR appartengono soltanto al flusso legacy temporaneo.
 
 Sono disponibili SVG, PNG e targhetta HTML stampabile A5 con layout NFC + QR oppure solo QR. La targhetta non deve stampare il token come testo, non deve includere la navigazione Filament e deve indicare che la posizione viene richiesta esclusivamente durante la timbratura.
 
@@ -277,6 +455,10 @@ Tutte le query devono usare esclusivamente il database tenant.
 - Applicare rate limit alle route di scansione.
 - Usare CSRF sulle azioni POST.
 - Usare timestamp server.
+- Conservare distintamente timestamp client e ricezione per eventi offline.
+- Non salvare password o hash password in IndexedDB.
+- Non inserire token completi nei log.
+- Non usare IMEI, MAC address, biometria o fingerprinting invasivo.
 - Non usare servizi QR esterni.
 - Non usare `chmod 777`.
 - Non usare `migrate:fresh` senza conferma esplicita.
@@ -319,14 +501,18 @@ Non applicare migration reali durante lo sviluppo senza richiesta esplicita. Non
 
 ## Attività residue della demo
 
-1. Applicare e verificare le migration tenant nell’ambiente demo con procedura controllata.
-2. Generare le credenziali reali NFC/QR e programmare i tag NFC.
-3. Completare prove end-to-end su smartphone Android e iOS.
-4. Rifinire filtri, testi, stati vuoti e feedback della web app operatore.
-5. Verificare installazione PWA, permessi GPS e connettività instabile.
-6. Preparare dati, checklist e copione della presentazione Modo Service.
-7. Completare audit, autorizzazioni e test di isolamento prima della produzione.
-8. Preparare, come attività finale, il manuale PDF cliente.
+1. Prototipo lettura NFC dentro la PWA.
+2. Scanner QR interno.
+3. Sincronizzazione giornaliera dati in IndexedDB.
+4. Login online e autorizzazione offline giornaliera.
+5. Coda timbrature offline.
+6. Endpoint batch di sincronizzazione.
+7. Validazione server e gestione conflitti.
+8. Interfaccia stato online/offline.
+9. Test reali con tag NFC.
+10. Rifinitura grafica.
+11. Dati demo Modo Service.
+12. Manuale cliente PDF finale obbligatorio.
 
 ## Fuori scope per la demo
 
@@ -335,7 +521,7 @@ Non implementare ora:
 - pagamenti, fatturazione e abbonamenti reali;
 - onboarding automatico;
 - notifiche push;
-- funzionamento offline completo;
+- funzionamento offline general-purpose oltre dati assegnati e coda timbrature prevista;
 - beacon Bluetooth e badge fisici;
 - geofencing in background;
 - report PDF complessi diversi dal manuale cliente finale;
