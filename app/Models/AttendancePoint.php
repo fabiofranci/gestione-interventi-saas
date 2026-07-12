@@ -11,12 +11,27 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['public_id', 'site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_token_hash', 'nfc_token_prefix', 'qr_token_hash', 'qr_token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'nfc_last_used_at', 'qr_last_used_at', 'notes'])]
+#[Fillable(['public_id', 'site_id', 'name', 'public_token_hash', 'token_prefix', 'nfc_token_hash', 'nfc_token_prefix', 'qr_token_hash', 'qr_token_prefix', 'nfc_enabled', 'qr_enabled', 'require_gps', 'allowed_radius_meters', 'active', 'last_used_at', 'nfc_last_used_at', 'qr_last_used_at', 'notes', 'revoked_at', 'nfc_revoked_at', 'qr_revoked_at'])]
 class AttendancePoint extends Model
 {
     use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
 
     protected $connection = 'tenant';
+
+    protected static function booted(): void
+    {
+        static::updating(function (AttendancePoint $point): void {
+            if ($point->isDirty('active') && ! $point->active) {
+                $point->revoked_at ??= now();
+            }
+            if ($point->isDirty('nfc_enabled') && ! $point->nfc_enabled) {
+                $point->nfc_revoked_at ??= now();
+            }
+            if ($point->isDirty('qr_enabled') && ! $point->qr_enabled) {
+                $point->qr_revoked_at ??= now();
+            }
+        });
+    }
 
     public function site(): BelongsTo
     {
@@ -40,6 +55,6 @@ class AttendancePoint extends Model
 
     protected function casts(): array
     {
-        return ['nfc_enabled' => 'boolean', 'qr_enabled' => 'boolean', 'require_gps' => 'boolean', 'active' => 'boolean', 'allowed_radius_meters' => 'integer', 'last_used_at' => 'datetime', 'nfc_last_used_at' => 'datetime', 'qr_last_used_at' => 'datetime'];
+        return ['nfc_enabled' => 'boolean', 'qr_enabled' => 'boolean', 'require_gps' => 'boolean', 'active' => 'boolean', 'allowed_radius_meters' => 'integer', 'last_used_at' => 'datetime', 'nfc_last_used_at' => 'datetime', 'qr_last_used_at' => 'datetime', 'revoked_at' => 'datetime', 'nfc_revoked_at' => 'datetime', 'qr_revoked_at' => 'datetime'];
     }
 }

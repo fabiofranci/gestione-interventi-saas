@@ -11,6 +11,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
@@ -26,12 +27,37 @@ class AttendanceRecordResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('recorded_at')->dateTime('d/m/Y H:i:s')->sortable(), TextColumn::make('operator.name')->label('Operatore')->searchable(), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('intervention.title')->label('Intervento'), TextColumn::make('type')->badge(), TextColumn::make('method')->badge(), TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
-            'valid' => 'success', 'warning' => 'warning', 'rejected' => 'danger', default => 'gray'
-        }), TextColumn::make('distance_from_site')->suffix(' m'), TextColumn::make('accuracy')->suffix(' m'), TextColumn::make('anomaly_codes')->label('Anomalie')->formatStateUsing(fn ($state): string => collect($state)->map(fn ($code) => app(AttendanceAnomalyService::class)->label($code))->implode(' · '))->wrap(), TextColumn::make('attendance_scan_id')->label('Scansione'), TextColumn::make('ip_address')])
-            ->filters([SelectFilter::make('type')->options(['start' => 'Entrata', 'end' => 'Uscita']), SelectFilter::make('method')->options(array_combine(['nfc', 'qr', 'app', 'manual'], ['NFC', 'QR', 'App', 'Manuale'])), SelectFilter::make('status')->options(array_combine(['valid', 'warning', 'rejected', 'corrected'], ['Valida', 'Avviso', 'Rifiutata', 'Corretta'])), SelectFilter::make('operator_id')->relationship('operator', 'name'), SelectFilter::make('site_id')->relationship('site', 'name')])
-            ->recordActions([Action::make('correct')->label('Rettifica')->visible(fn ($record): bool => $record->status !== 'corrected')->schema([Textarea::make('reason')->label('Motivazione')->required()->minLength(10)])->requiresConfirmation()->action(fn ($record, array $data) => $record->update(['status' => 'corrected', 'corrected_at' => now(), 'corrected_by' => auth('tenant_web')->id(), 'correction_reason' => $data['reason']]))])
-            ->defaultSort('recorded_at', 'desc');
+        return $table->columns([
+            TextColumn::make('recorded_at')->dateTime('d/m/Y H:i:s')->sortable(),
+            TextColumn::make('origin')->label('Origine')->badge(),
+            TextColumn::make('client_recorded_at')->label('Ora telefono')->dateTime('d/m/Y H:i:s')->toggleable(),
+            TextColumn::make('server_received_at')->label('Ricevuta server')->dateTime('d/m/Y H:i:s')->toggleable(),
+            TextColumn::make('sync_delay_seconds')->label('Ritardo')->formatStateUsing(fn ($state) => $state === null ? '—' : gmdate('H:i:s', (int) $state)),
+            TextColumn::make('sync_status')->label('Sync')->badge(),
+            TextColumn::make('client_event_uuid')->label('Evento client')->limit(12)->copyable()->toggleable(),
+            TextColumn::make('conflict_code')->label('Conflitto')->toggleable(),
+            TextColumn::make('operator.name')->label('Operatore')->searchable(),
+            TextColumn::make('site.name')->label('Cantiere'),
+            TextColumn::make('intervention.title')->label('Intervento'),
+            TextColumn::make('type')->badge(), TextColumn::make('method')->badge(),
+            TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
+                'valid' => 'success', 'warning' => 'warning', 'rejected' => 'danger', default => 'gray'
+            }),
+            TextColumn::make('distance_from_site')->suffix(' m'), TextColumn::make('accuracy')->suffix(' m'),
+            TextColumn::make('anomaly_codes')->label('Anomalie')->formatStateUsing(fn ($state): string => collect($state)->map(fn ($code) => app(AttendanceAnomalyService::class)->label($code))->implode(' · '))->wrap(),
+            TextColumn::make('attendance_scan_id')->label('Scansione'), TextColumn::make('ip_address'),
+        ])->filters([
+            SelectFilter::make('origin')->options(['online' => 'Online', 'offline' => 'Offline']),
+            SelectFilter::make('sync_status')->options(['immediate' => 'Immediata', 'synced' => 'Sincronizzata', 'warning' => 'Warning', 'rejected' => 'Rifiutata', 'conflict' => 'Conflitto', 'duplicate' => 'Duplicata']),
+            Filter::make('sync_delayed')->label('Ritardo oltre 2 ore')->query(fn ($query) => $query->where('sync_delay_seconds', '>', config('attendance.offline_sync_delay_warning_seconds'))),
+            Filter::make('conflicts')->label('Conflitti')->query(fn ($query) => $query->whereNotNull('conflict_code')),
+            SelectFilter::make('type')->options(['start' => 'Entrata', 'end' => 'Uscita']),
+            SelectFilter::make('method')->options(array_combine(['nfc', 'qr', 'app', 'manual'], ['NFC', 'QR', 'App', 'Manuale'])),
+            SelectFilter::make('status')->options(array_combine(['valid', 'warning', 'rejected', 'corrected'], ['Valida', 'Avviso', 'Rifiutata', 'Corretta'])),
+            SelectFilter::make('operator_id')->relationship('operator', 'name'), SelectFilter::make('site_id')->relationship('site', 'name'),
+        ])->recordActions([
+            Action::make('correct')->label('Rettifica')->visible(fn ($record): bool => $record->status !== 'corrected')->schema([Textarea::make('reason')->label('Motivazione')->required()->minLength(10)])->requiresConfirmation()->action(fn ($record, array $data) => $record->update(['status' => 'corrected', 'corrected_at' => now(), 'corrected_by' => auth('tenant_web')->id(), 'correction_reason' => $data['reason']])),
+        ])->defaultSort('recorded_at', 'desc');
     }
 
     public static function getPages(): array

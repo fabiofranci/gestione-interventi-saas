@@ -22,6 +22,20 @@ class AttendanceAnomalyService
         'end_without_start' => 'Nessun ingresso aperto per questo intervento.',
         'inactive_point' => 'Punto o credenziale di timbratura disattivati.',
         'invalid_credential' => 'Credenziale non valida.',
+        'offline_event' => 'Evento registrato offline.',
+        'offline_authorization_expired' => 'Autorizzazione offline scaduta.',
+        'client_clock_mismatch' => 'Orologio del dispositivo incoerente.',
+        'client_time_before_last_sync' => 'Ora dispositivo precedente all’ultima sincronizzazione.',
+        'sync_delayed' => 'Sincronizzazione ritardata.',
+        'duplicate_client_event' => 'Evento client già ricevuto.',
+        'offline_sequence_conflict' => 'Sequenza locale incoerente.',
+        'credential_revoked_before_sync' => 'Credenziale revocata prima della timbratura.',
+        'credential_revoked_after_client_time' => 'Credenziale revocata dopo l’ora dichiarata dal dispositivo.',
+        'stale_intervention_data' => 'Dati intervento locali non aggiornati.',
+        'offline_gps_missing' => 'GPS offline non disponibile.',
+        'offline_point_inactive' => 'Punto offline non più attivo.',
+        'offline_operator_not_assigned' => 'Intervento non più assegnato all’operatore.',
+        'offline_device_mismatch' => 'Dispositivo diverso da quello autorizzato.',
     ];
 
     public function __construct(private readonly GeoDistanceService $geo) {}

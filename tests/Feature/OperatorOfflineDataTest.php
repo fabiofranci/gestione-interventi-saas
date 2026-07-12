@@ -109,7 +109,7 @@ class OperatorOfflineDataTest extends TestCase
         $this->postJson('/t/tenant-inesistente/operatore/offline-data/sync', ['device_token' => str_repeat('d', 64)])->assertNotFound();
     }
 
-    public function test_frontend_offline_module_has_versioned_stores_and_no_attendance_queue(): void
+    public function test_frontend_offline_module_has_versioned_stores_and_attendance_queue(): void
     {
         $javascript = file_get_contents(resource_path('js/operator-offline.js'));
         $worker = file_get_contents(public_path('service-worker.js'));
@@ -120,7 +120,8 @@ class OperatorOfflineDataTest extends TestCase
         foreach (['parseCredentialPayload', 'extractCredentialCode', 'hashCredentialCode', 'resolveOfflineCredential', 'findCompatibleInterventions'] as $function) {
             $this->assertStringContainsString("function {$function}", $javascript);
         }
-        $this->assertStringNotContainsString('pending_attendance_events', $javascript);
+        $this->assertStringContainsString('DB_VERSION = 2', $javascript);
+        $this->assertStringContainsString('pending_attendance_events', $javascript);
         $this->assertStringNotContainsString('watchPosition', $javascript);
         $this->assertStringContainsString("url.pathname.includes('/offline-data')", $worker);
         $this->assertStringContainsString("url.pathname.includes('/admin')", $worker);

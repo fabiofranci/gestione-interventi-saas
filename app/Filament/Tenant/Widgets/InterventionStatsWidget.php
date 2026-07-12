@@ -7,6 +7,7 @@ use App\Models\AttendanceRecord;
 use App\Models\AttendanceScan;
 use App\Models\Intervention;
 use App\Models\OperatorDevice;
+use App\Models\OfflineAttendanceAttempt;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -26,6 +27,9 @@ class InterventionStatsWidget extends StatsOverviewWidget
             Stat::make('Nuovi dispositivi (7 gg)', OperatorDevice::query()->where('first_seen_at', '>=', now()->subDays(7))->count()),
             Stat::make('Programmati senza timbratura', Intervention::query()->today()->status(InterventionStatus::Scheduled)->whereDoesntHave('attendanceRecords')->count())->color('gray'),
             Stat::make('Durata media oggi', $average === null ? '—' : round($average).' min')->color('success'),
+            Stat::make('Timbrature offline oggi', AttendanceRecord::query()->whereDate('server_received_at', today())->where('origin', 'offline')->count()),
+            Stat::make('Pending/conflitti ricevuti', OfflineAttendanceAttempt::query()->whereIn('status', ['rejected', 'conflict'])->count())->color('danger'),
+            Stat::make('Ritardo medio sync', ($delay = AttendanceRecord::query()->where('origin', 'offline')->avg('sync_delay_seconds')) === null ? '—' : gmdate('H:i:s', (int) $delay)),
         ];
     }
 }

@@ -27,14 +27,14 @@ class OfflineAuthorizationService
         return ['token' => $encoded.'.'.$this->encode(hash_hmac('sha256', $encoded, $this->key(), true)), 'expires_at' => $expires->toIso8601String(), 'payload' => $payload];
     }
 
-    public function verify(string $token): array
+    public function verify(string $token, bool $allowExpired = false): array
     {
         [$payload, $signature] = array_pad(explode('.', $token, 2), 2, null);
         if (! $payload || ! $signature || ! hash_equals($this->encode(hash_hmac('sha256', $payload, $this->key(), true)), $signature)) {
             throw new RuntimeException('Autorizzazione offline non valida.');
         }
         $decoded = json_decode($this->decode($payload), true, flags: JSON_THROW_ON_ERROR);
-        if (($decoded['exp'] ?? 0) < now()->timestamp) {
+        if (! $allowExpired && ($decoded['exp'] ?? 0) < now()->timestamp) {
             throw new RuntimeException('Autorizzazione offline scaduta.');
         }
 

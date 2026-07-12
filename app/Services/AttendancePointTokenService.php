@@ -97,7 +97,7 @@ class AttendancePointTokenService
     public function regenerateNfc(AttendancePoint $point): string
     {
         $token = $this->generateNfcToken();
-        $point->update(['nfc_token_hash' => $this->hashToken($token), 'nfc_token_prefix' => substr($token, 0, 8)]);
+        $point->update(['nfc_token_hash' => $this->hashToken($token), 'nfc_token_prefix' => substr($token, 0, 8), 'nfc_revoked_at' => $point->nfc_token_hash ? now() : null]);
 
         return $token;
     }
@@ -105,7 +105,7 @@ class AttendancePointTokenService
     public function regenerateQr(AttendancePoint $point): string
     {
         $token = $this->generateQrToken();
-        $point->update(['qr_token_hash' => $this->hashToken($token), 'qr_token_prefix' => substr($token, 0, 8)]);
+        $point->update(['qr_token_hash' => $this->hashToken($token), 'qr_token_prefix' => substr($token, 0, 8), 'qr_revoked_at' => $point->qr_token_hash ? now() : null]);
 
         return $token;
     }

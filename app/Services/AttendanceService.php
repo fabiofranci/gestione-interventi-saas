@@ -70,6 +70,7 @@ class AttendanceService
                 'device_token_hash' => $hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(),
                 'status' => $assessment['status'], 'anomaly_reason' => $assessment['reason'], 'anomaly_codes' => $assessment['codes'], 'anomaly_details' => $assessment['details'], 'created_by' => $request->user('tenant_web')?->getKey(),
                 'metadata' => $intervention->operator_id ? null : ['unassigned_intervention' => true],
+                'origin' => 'online', 'server_received_at' => now(), 'sync_status' => 'immediate',
             ]);
             if ($point) {
                 $point->update(['last_used_at' => now()]);
