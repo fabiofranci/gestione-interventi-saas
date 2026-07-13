@@ -6,6 +6,7 @@ use App\Models\AttendancePoint;
 use App\Models\Intervention;
 use App\Models\Operator;
 use App\Models\OperatorDevice;
+use Carbon\CarbonInterface;
 
 class AttendanceAnomalyService
 {
@@ -36,11 +37,18 @@ class AttendanceAnomalyService
         'offline_point_inactive' => 'Punto offline non più attivo.',
         'offline_operator_not_assigned' => 'Intervento non più assegnato all’operatore.',
         'offline_device_mismatch' => 'Dispositivo diverso da quello autorizzato.',
+        'free_attendance' => 'Timbratura libera senza NFC o QR.',
+        'free_attendance_outside_radius' => 'Timbratura libera fuori dal raggio consentito.',
+        'free_attendance_gps_missing' => 'GPS non disponibile per la timbratura libera.',
+        'free_attendance_low_accuracy' => 'Precisione GPS insufficiente per la timbratura libera.',
+        'free_attendance_reason_required' => 'Motivazione obbligatoria per questa timbratura libera.',
+        'attendance_point_inactive' => 'Punto di timbratura non attivo.',
+        'no_active_attendance_point' => 'Nessun punto di timbratura attivo per il cantiere.',
     ];
 
     public function __construct(private readonly GeoDistanceService $geo) {}
 
-    public function assess(Intervention $intervention, Operator $operator, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceHash): array
+    public function assess(Intervention $intervention, Operator $operator, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceHash, ?CarbonInterface $recordedAt = null): array
     {
         $codes = [];
         $details = [];
@@ -67,7 +75,8 @@ class AttendanceAnomalyService
         if (! $intervention->isAssignedTo($operator)) {
             $codes[] = 'operator_not_assigned';
         }
-        if (now()->lt($intervention->scheduled_start->copy()->subHours(2)) || now()->gt($intervention->scheduled_end->copy()->addHours(4))) {
+        $recordedAt ??= now();
+        if ($recordedAt->lt($intervention->scheduled_start->copy()->subHours(2)) || $recordedAt->gt($intervention->scheduled_end->copy()->addHours(4))) {
             $codes[] = 'schedule_mismatch';
         }
         if ($deviceHash) {
@@ -83,6 +92,44 @@ class AttendanceAnomalyService
         $messages = array_map(fn (string $code): string => self::LABELS[$code] ?? $code, $codes);
 
         return ['status' => $blocking ? 'rejected' : ($codes ? 'warning' : 'valid'), 'codes' => $codes, 'details' => $details, 'reason' => $messages ? implode(' ', $messages) : null, 'distance' => $distance];
+    }
+
+    public function assessFree(Intervention $intervention, Operator $operator, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceHash, ?string $reason, ?CarbonInterface $recordedAt = null): array
+    {
+        $assessment = $this->assess($intervention, $operator, null, $latitude, $longitude, $accuracy, $deviceHash, $recordedAt);
+        $codes = ['free_attendance', ...$assessment['codes']];
+        $missingGps = $latitude === null || $longitude === null;
+
+        if ($missingGps) {
+            $codes[] = 'free_attendance_gps_missing';
+        }
+        if (in_array('outside_allowed_radius', $codes, true)) {
+            $codes[] = 'free_attendance_outside_radius';
+        }
+        if (in_array('gps_low_accuracy', $codes, true)) {
+            $codes[] = 'free_attendance_low_accuracy';
+        }
+        if (! $intervention->site->attendancePoints()->active()->exists()) {
+            $codes[] = 'no_active_attendance_point';
+        }
+
+        $reasonRequired = collect($codes)->contains(fn (string $code): bool => $code !== 'free_attendance');
+        $blockingGps = $missingGps && $intervention->site->require_gps;
+        if ($reasonRequired && blank($reason)) {
+            $codes[] = 'free_attendance_reason_required';
+        }
+
+        $codes = array_values(array_unique($codes));
+        $messages = array_map(fn (string $code): string => self::LABELS[$code] ?? $code, $codes);
+
+        return [
+            'status' => ($blockingGps || in_array('revoked_device', $codes, true) || in_array('operator_not_assigned', $codes, true) || in_array('free_attendance_reason_required', $codes, true)) ? 'rejected' : 'warning',
+            'codes' => $codes,
+            'details' => $assessment['details'] + ['reason_required' => $reasonRequired],
+            'reason' => implode(' ', $messages),
+            'distance' => $assessment['distance'],
+            'reason_required' => $reasonRequired,
+        ];
     }
 
     public function label(string $code): string

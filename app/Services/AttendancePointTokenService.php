@@ -130,6 +130,16 @@ class AttendancePointTokenService
         return $this->resolveByColumn($token, 'qr_token_hash');
     }
 
+    public function resolveNfcTokenForAudit(string $token): ?AttendancePoint
+    {
+        return $this->resolveByColumn($token, 'nfc_token_hash', false);
+    }
+
+    public function resolveQrTokenForAudit(string $token): ?AttendancePoint
+    {
+        return $this->resolveByColumn($token, 'qr_token_hash', false);
+    }
+
     /** @deprecated Compatibilità temporanea per URL creati prima delle credenziali separate. */
     public function resolve(string $token): ?AttendancePoint
     {
@@ -145,13 +155,20 @@ class AttendancePointTokenService
         return $token;
     }
 
-    private function resolveByColumn(string $token, string $column): ?AttendancePoint
+    private function resolveByColumn(string $token, string $column, bool $validOnly = true): ?AttendancePoint
     {
         if (strlen($token) < 32) {
             return null;
         }
         $expected = $this->hashToken($token);
-        $point = AttendancePoint::query()->with('site')->where($column, $expected)->first();
+        $point = AttendancePoint::query()->with('site')
+            ->when($validOnly, fn ($query) => $query
+                ->active()
+                ->whereHas('site', fn ($site) => $site->active())
+                ->when($column === 'nfc_token_hash', fn ($credential) => $credential->where('nfc_enabled', true))
+                ->when($column === 'qr_token_hash', fn ($credential) => $credential->where('qr_enabled', true)))
+            ->where($column, $expected)
+            ->first();
 
         return $point && is_string($point->{$column}) && hash_equals($point->{$column}, $expected) ? $point : null;
     }

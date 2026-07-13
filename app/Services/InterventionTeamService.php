@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\InterventionStatus;
 use App\Models\Intervention;
 use App\Models\Operator;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -73,7 +74,28 @@ class InterventionTeamService
 
     public function validateOverlaps(Intervention $intervention, array $operatorIds): array
     {
-        return Intervention::query()->whereKeyNot($intervention->id)->where(fn ($query) => $query->whereIn('operator_id', $operatorIds)->orWhereHas('teamOperators', fn ($team) => $team->whereIn('operators.id', $operatorIds)))->where('scheduled_start', '<', $intervention->scheduled_end)->where('scheduled_end', '>', $intervention->scheduled_start)->with('teamOperators')->get()->map(fn (Intervention $overlap) => ['intervention_public_id' => $overlap->public_id, 'title' => $overlap->title, 'operators' => $overlap->teamOperators->whereIn('id', $operatorIds)->pluck('name')->values()->all()])->all();
+        return $this->findOverlaps($intervention, $operatorIds, $intervention->scheduled_start, $intervention->scheduled_end);
+    }
+
+    public function findOverlaps(Intervention $intervention, array $operatorIds, CarbonInterface $startsAt, CarbonInterface $endsAt): array
+    {
+        if ($operatorIds === []) {
+            return [];
+        }
+
+        return Intervention::query()
+            ->whereKeyNot($intervention->id)
+            ->whereNotIn('status', [InterventionStatus::Completed->value, InterventionStatus::Cancelled->value])
+            ->where(fn ($query) => $query->whereIn('operator_id', $operatorIds)->orWhereHas('teamOperators', fn ($team) => $team->whereIn('operators.id', $operatorIds)))
+            ->where('scheduled_start', '<', $endsAt)
+            ->where('scheduled_end', '>', $startsAt)
+            ->with('teamOperators:id,name')
+            ->get()
+            ->map(fn (Intervention $overlap) => [
+                'intervention_public_id' => $overlap->public_id,
+                'title' => $overlap->title,
+                'operators' => collect($overlap->teamOperators->whereIn('id', $operatorIds)->pluck('name'))->values()->all(),
+            ])->all();
     }
 
     private function ensureMutable(Intervention $intervention): void

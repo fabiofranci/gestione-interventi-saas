@@ -2,6 +2,7 @@
 
 namespace App\Filament\Tenant\Resources\AttendanceRecords;
 
+use App\Enums\AttendanceMethod;
 use App\Filament\Tenant\Resources\AttendanceRecords\Pages\ListAttendanceRecords;
 use App\Models\AttendanceRecord;
 use App\Services\AttendanceAnomalyService;
@@ -39,10 +40,12 @@ class AttendanceRecordResource extends Resource
             TextColumn::make('operator.name')->label('Operatore')->searchable(),
             TextColumn::make('site.name')->label('Cantiere'),
             TextColumn::make('intervention.title')->label('Intervento'),
-            TextColumn::make('type')->badge(), TextColumn::make('method')->badge(),
+            TextColumn::make('type')->badge(),
+            TextColumn::make('method')->label('Metodo')->badge()->formatStateUsing(fn (AttendanceMethod $state): string => $state->label())->color(fn (AttendanceMethod $state): string => $state->color()),
             TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                 'valid' => 'success', 'warning' => 'warning', 'rejected' => 'danger', default => 'gray'
             }),
+            TextColumn::make('reason')->label('Motivazione')->wrap()->placeholder('—')->toggleable(),
             TextColumn::make('distance_from_site')->suffix(' m'), TextColumn::make('accuracy')->suffix(' m'),
             TextColumn::make('anomaly_codes')->label('Anomalie')->formatStateUsing(fn ($state): string => collect($state)->map(fn ($code) => app(AttendanceAnomalyService::class)->label($code))->implode(' · '))->wrap(),
             TextColumn::make('attendance_scan_id')->label('Scansione'), TextColumn::make('ip_address'),
@@ -52,7 +55,8 @@ class AttendanceRecordResource extends Resource
             Filter::make('sync_delayed')->label('Ritardo oltre 2 ore')->query(fn ($query) => $query->where('sync_delay_seconds', '>', config('attendance.offline_sync_delay_warning_seconds'))),
             Filter::make('conflicts')->label('Conflitti')->query(fn ($query) => $query->whereNotNull('conflict_code')),
             SelectFilter::make('type')->options(['start' => 'Entrata', 'end' => 'Uscita']),
-            SelectFilter::make('method')->options(array_combine(['nfc', 'qr', 'app', 'manual'], ['NFC', 'QR', 'App', 'Manuale'])),
+            SelectFilter::make('method')->options(collect(AttendanceMethod::cases())->mapWithKeys(fn (AttendanceMethod $method): array => [$method->value => $method->label()])->all()),
+            Filter::make('free_attendance')->label('Solo timbrature libere')->query(fn ($query) => $query->where('method', AttendanceMethod::Free->value)),
             SelectFilter::make('status')->options(array_combine(['valid', 'warning', 'rejected', 'corrected'], ['Valida', 'Avviso', 'Rifiutata', 'Corretta'])),
             SelectFilter::make('operator_id')->relationship('operator', 'name'), SelectFilter::make('site_id')->relationship('site', 'name'),
         ])->recordActions([

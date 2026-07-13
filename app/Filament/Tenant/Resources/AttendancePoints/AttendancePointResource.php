@@ -6,6 +6,7 @@ use App\Filament\Tenant\Resources\AttendancePoints\Pages\CreateAttendancePoint;
 use App\Filament\Tenant\Resources\AttendancePoints\Pages\EditAttendancePoint;
 use App\Filament\Tenant\Resources\AttendancePoints\Pages\ListAttendancePoints;
 use App\Models\AttendancePoint;
+use App\Services\AttendancePointLifecycleService;
 use App\Services\AttendancePointTokenService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -20,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 class AttendancePointResource extends Resource
@@ -42,9 +44,9 @@ class AttendancePointResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('name')->searchable(), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('nfc_token_prefix')->label('Codice NFC'), TextColumn::make('qr_token_prefix')->label('Codice QR'),
+            TextColumn::make('name')->searchable(), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('active')->label('Stato')->badge()->formatStateUsing(fn (bool $state): string => $state ? 'Attivo' : 'Inattivo')->color(fn (bool $state): string => $state ? 'success' : 'danger'), TextColumn::make('nfc_token_prefix')->label('Codice NFC'), TextColumn::make('qr_token_prefix')->label('Codice QR'),
             IconColumn::make('nfc_enabled')->boolean()->label('NFC'), IconColumn::make('qr_enabled')->boolean()->label('QR'), TextColumn::make('nfc_last_used_at')->label('Ultima NFC')->dateTime('d/m/Y H:i'), TextColumn::make('qr_last_used_at')->label('Ultima QR')->dateTime('d/m/Y H:i'), TextColumn::make('scans_count')->counts('scans')->label('Scansioni'), TextColumn::make('records_count')->counts('records')->label('Timbrature'),
-        ])->recordActions([
+        ])->filters([TernaryFilter::make('active')->label('Stato')->trueLabel('Attivi')->falseLabel('Inattivi')])->recordActions([
             EditAction::make(),
             Action::make('credentials')->label('Genera mancanti')->action(function (AttendancePoint $record): void {
                 $tokens = app(AttendancePointTokenService::class)->createCredentialsForPoint($record);
@@ -58,6 +60,18 @@ class AttendancePointResource extends Resource
             }),
             Action::make('disable_nfc')->label('Disattiva NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['nfc_enabled' => false])),
             Action::make('disable_qr')->label('Disattiva QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['qr_enabled' => false])),
+            Action::make('deactivate')->label('Disattiva')->color('warning')->visible(fn (AttendancePoint $record): bool => $record->active)->requiresConfirmation()->action(function (AttendancePoint $record): void {
+                app(AttendancePointLifecycleService::class)->deactivate($record);
+                Notification::make()->title('Punto disattivato')->warning()->send();
+            }),
+            Action::make('reactivate')->label('Riattiva')->color('success')->visible(fn (AttendancePoint $record): bool => ! $record->active)->requiresConfirmation()->action(function (AttendancePoint $record): void {
+                app(AttendancePointLifecycleService::class)->reactivate($record);
+                Notification::make()->title('Punto riattivato')->success()->send();
+            }),
+            Action::make('delete_point')->label('Elimina')->color('danger')->requiresConfirmation()->action(function (AttendancePoint $record): void {
+                $result = app(AttendancePointLifecycleService::class)->deleteOrDeactivate($record);
+                Notification::make()->title($result === AttendancePointLifecycleService::DELETED ? 'Punto eliminato definitivamente' : 'Il punto è già stato utilizzato ed è stato disattivato per preservare lo storico')->color($result === AttendancePointLifecycleService::DELETED ? 'success' : 'warning')->send();
+            }),
             Action::make('show_qr')->label('Visualizza QR')->url(fn (AttendancePoint $record): string => route('attendance-point.qr', ['point' => $record]))->openUrlInNewTab(),
             Action::make('png')->label('Scarica PNG')->url(fn (AttendancePoint $record): string => route('attendance-point.qr.png', ['point' => $record])),
             Action::make('label')->label('Stampa targhetta')->url(fn (AttendancePoint $record): string => route('attendance-point.label', ['point' => $record]))->openUrlInNewTab(),

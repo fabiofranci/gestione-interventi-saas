@@ -16,7 +16,7 @@ class AttendanceScan extends Model
 
     public function attendancePoint(): BelongsTo
     {
-        return $this->belongsTo(AttendancePoint::class);
+        return $this->belongsTo(AttendancePoint::class)->withTrashed();
     }
 
     public function site(): BelongsTo

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AttendanceMethod;
 use App\Enums\InterventionStatus;
 use App\Exceptions\InvalidAttendance;
 use App\Models\AttendancePoint;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 class AttendanceService
 {
-    private const METHODS = ['nfc', 'qr', 'app', 'manual'];
+    private const METHODS = ['nfc', 'qr', 'free', 'admin', 'app', 'manual'];
 
     public function __construct(private readonly InterventionService $interventions, private readonly AttendanceAnomalyService $anomalies) {}
 
@@ -28,24 +29,39 @@ class AttendanceService
         return $this->record('end', $intervention, $operator, $method, $point, $latitude, $longitude, $accuracy, $deviceToken, $request);
     }
 
-    private function record(string $type, Intervention $intervention, Operator $operator, string $method, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceToken, Request $request): AttendanceRecord
+    public function free(string $type, Intervention $intervention, Operator $operator, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $reason, ?string $deviceToken, Request $request): AttendanceRecord
+    {
+        if (! in_array($type, ['start', 'end'], true)) {
+            throw new InvalidAttendance('Tipo di timbratura non valido.');
+        }
+
+        return $this->record($type, $intervention, $operator, AttendanceMethod::Free->value, null, $latitude, $longitude, $accuracy, $deviceToken, $request, $reason);
+    }
+
+    private function record(string $type, Intervention $intervention, Operator $operator, string $method, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceToken, Request $request, ?string $reason = null): AttendanceRecord
     {
         if (! in_array($method, self::METHODS, true)) {
             throw new InvalidAttendance('Metodo di timbratura non valido.');
         }
 
-        return DB::connection('tenant')->transaction(function () use ($type, $intervention, $operator, $method, $point, $latitude, $longitude, $accuracy, $deviceToken, $request): AttendanceRecord {
+        return DB::connection('tenant')->transaction(function () use ($type, $intervention, $operator, $method, $point, $latitude, $longitude, $accuracy, $deviceToken, $request, $reason): AttendanceRecord {
             $intervention = Intervention::query()->with('site')->lockForUpdate()->findOrFail($intervention->getKey());
             $operator = Operator::query()->active()->findOrFail($operator->getKey());
+            if (! $intervention->site?->active) {
+                throw new InvalidAttendance('Cantiere non attivo.');
+            }
             $unassignedAllowed = ! $intervention->operator_id && $intervention->teamSize() === 0 && config('attendance.allow_unassigned_interventions');
-            if (! $intervention->isAssignedTo($operator) && ! $unassignedAllowed) {
+            if (! $intervention->isAssignedTo($operator) && ($method === AttendanceMethod::Free->value || ! $unassignedAllowed)) {
                 throw new InvalidAttendance('Intervento assegnato a un altro operatore.');
             }
             if (! $intervention->operator_id && $intervention->teamSize() === 0 && ! config('attendance.allow_unassigned_interventions')) {
                 throw new InvalidAttendance('Intervento non assegnato.');
             }
-            if ($point && ($point->site_id !== $intervention->site_id || $point->active === false)) {
-                throw new InvalidAttendance('Punto di timbratura non valido per questo intervento.');
+            if ($point) {
+                $point = AttendancePoint::query()->lockForUpdate()->find($point->getKey());
+                if (! $point || $point->site_id !== $intervention->site_id || ! $point->active) {
+                    throw new InvalidAttendance('Punto di timbratura non valido per questo intervento.');
+                }
             }
 
             $last = AttendanceRecord::query()->where('intervention_id', $intervention->id)->where('operator_id', $operator->id)->latest('recorded_at')->latest('id')->lockForUpdate()->first();
@@ -57,7 +73,9 @@ class AttendanceService
             }
 
             $hash = filled($deviceToken) ? hash('sha256', $deviceToken) : null;
-            $assessment = $this->anomalies->assess($intervention, $operator, $point, $latitude, $longitude, $accuracy, $hash);
+            $assessment = $method === AttendanceMethod::Free->value
+                ? $this->anomalies->assessFree($intervention, $operator, $latitude, $longitude, $accuracy, $hash, $reason)
+                : $this->anomalies->assess($intervention, $operator, $point, $latitude, $longitude, $accuracy, $hash);
             if ($assessment['status'] === 'rejected') {
                 throw new InvalidAttendance($assessment['reason'] ?? 'Timbratura rifiutata.');
             }
@@ -67,7 +85,7 @@ class AttendanceService
             }
             $record = AttendanceRecord::create([
                 'intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id,
-                'attendance_point_id' => $point?->id, 'type' => $type, 'method' => $method, 'recorded_at' => now(),
+                'attendance_point_id' => $point?->id, 'type' => $type, 'method' => $method, 'reason' => filled($reason) ? trim($reason) : null, 'recorded_at' => now(),
                 'attendance_scan_id' => $request->hasSession() ? $request->session()->get('attendance_scan_id') : null,
                 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $assessment['distance'],
                 'device_token_hash' => $hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(),

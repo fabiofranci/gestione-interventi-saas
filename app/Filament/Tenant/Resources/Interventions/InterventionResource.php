@@ -41,6 +41,8 @@ class InterventionResource extends Resource
 {
     protected static ?string $model = Intervention::class;
 
+    protected static ?string $recordRouteKeyName = 'public_id';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
 
     protected static string|\UnitEnum|null $navigationGroup = 'Operatività';

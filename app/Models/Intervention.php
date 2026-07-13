@@ -22,6 +22,11 @@ class Intervention extends Model
 
     protected $connection = 'tenant';
 
+    public function getRouteKeyName(): string
+    {
+        return 'public_id';
+    }
+
     protected static function booted(): void
     {
         static::saving(function (Intervention $intervention): void {

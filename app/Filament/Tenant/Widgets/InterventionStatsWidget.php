@@ -2,6 +2,7 @@
 
 namespace App\Filament\Tenant\Widgets;
 
+use App\Enums\AttendanceMethod;
 use App\Enums\InterventionStatus;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceScan;
@@ -25,6 +26,7 @@ class InterventionStatsWidget extends StatsOverviewWidget
         return [
             Stat::make('Operatori in intervento', Intervention::query()->status(InterventionStatus::InProgress)->whereNotNull('operator_id')->distinct()->count('operator_id'))->color('warning'),
             Stat::make('Timbrature oggi', AttendanceRecord::query()->whereDate('recorded_at', today())->count()),
+            Stat::make('Timbrature libere oggi', AttendanceRecord::query()->whereDate('recorded_at', today())->where('method', AttendanceMethod::Free->value)->count())->color('warning'),
             Stat::make('Scansioni NFC oggi', AttendanceScan::query()->whereDate('scanned_at', today())->where('credential_type', 'nfc')->count()),
             Stat::make('Scansioni QR oggi', AttendanceScan::query()->whereDate('scanned_at', today())->where('credential_type', 'qr')->count()),
             Stat::make('Anomalie GPS oggi', AttendanceRecord::query()->whereDate('recorded_at', today())->where(fn ($query) => $query->whereJsonContains('anomaly_codes', 'gps_missing')->orWhereJsonContains('anomaly_codes', 'outside_allowed_radius')->orWhereJsonContains('anomaly_codes', 'gps_low_accuracy'))->count())->color('danger'),

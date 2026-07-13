@@ -62,25 +62,31 @@ class OfflineAttendanceSyncService
             if ($lastSequence !== null && (int) $event['local_sequence'] <= (int) $lastSequence) {
                 return $this->failure($event, 'conflict', 'offline_sequence_conflict', 'Sequenza locale già superata.');
             }
+            $method = $event['attendance_method'] ?? $event['credential_type'] ?? null;
+            if (! in_array($method, ['nfc', 'qr', 'free'], true)) {
+                return $this->failure($event, 'rejected', 'invalid_credential', 'Metodo di timbratura offline non valido.');
+            }
+            $free = $method === 'free';
             $intervention = Intervention::query()->with('site')->where('public_id', $event['intervention_public_id'])->lockForUpdate()->first();
-            $point = AttendancePoint::query()->with('site')->where('public_id', $event['attendance_point_public_id'])->first();
-            if (! $intervention || ! $point || $intervention->site?->public_id !== $event['site_public_id'] || $point->site_id !== $intervention->site_id) {
+            $point = $free ? null : AttendancePoint::query()->with('site')->where('public_id', $event['attendance_point_public_id'] ?? null)->first();
+            if (! $intervention || ! $intervention->site?->active || $intervention->site->public_id !== $event['site_public_id'] || (! $free && (! $point || $point->site_id !== $intervention->site_id))) {
                 return $this->failure($event, 'rejected', 'stale_intervention_data', 'Riferimenti offline non più validi.');
             }
             if (! $intervention->isAssignedTo($operator)) {
                 return $this->failure($event, 'rejected', 'offline_operator_not_assigned', 'Intervento non più assegnato all’operatore.');
             }
-            $type = $event['credential_type'];
-            $currentHash = $type === 'nfc' ? $point->nfc_token_hash : $point->qr_token_hash;
-            $revokedAt = $type === 'nfc' ? $point->nfc_revoked_at : $point->qr_revoked_at;
-            $enabled = $point->active && ($type === 'nfc' ? $point->nfc_enabled : $point->qr_enabled);
-            if (! hash_equals((string) $currentHash, (string) $event['credential_hash']) || ! $enabled) {
-                $code = $revokedAt && $revokedAt->lte($clientAt) ? 'credential_revoked_before_sync' : 'credential_revoked_after_client_time';
-                if (! $point->active) {
-                    $code = 'offline_point_inactive';
-                }
+            if (! $free) {
+                $currentHash = $method === 'nfc' ? $point->nfc_token_hash : $point->qr_token_hash;
+                $revokedAt = $method === 'nfc' ? $point->nfc_revoked_at : $point->qr_revoked_at;
+                $enabled = $point->active && ($method === 'nfc' ? $point->nfc_enabled : $point->qr_enabled);
+                if (! filled($event['credential_hash'] ?? null) || ! hash_equals((string) $currentHash, (string) $event['credential_hash']) || ! $enabled) {
+                    $code = $revokedAt && $revokedAt->lte($clientAt) ? 'credential_revoked_before_sync' : 'credential_revoked_after_client_time';
+                    if (! $point->active) {
+                        $code = 'attendance_point_inactive';
+                    }
 
-                return $this->failure($event, $code === 'credential_revoked_after_client_time' ? 'conflict' : 'rejected', $code, 'Punto o credenziale revocati.');
+                    return $this->failure($event, $code === 'credential_revoked_after_client_time' ? 'conflict' : 'rejected', $code, 'Punto o credenziale revocati.');
+                }
             }
             $last = AttendanceRecord::query()->where('intervention_id', $intervention->id)->where('operator_id', $operator->id)->whereIn('sync_status', ['immediate', 'synced', 'warning'])->latest('recorded_at')->latest('id')->first();
             if ($event['type'] === 'start' && ($last?->type === 'start' || ! in_array($intervention->status, [InterventionStatus::Scheduled, InterventionStatus::InProgress], true))) {
@@ -93,24 +99,37 @@ class OfflineAttendanceSyncService
             $longitude = isset($event['longitude']) ? (float) $event['longitude'] : null;
             $accuracy = isset($event['accuracy']) ? (float) $event['accuracy'] : null;
             $distance = null;
-            if ($latitude === null || $longitude === null) {
-                if ($point->require_gps && ! config('attendance.allow_missing_gps')) {
-                    return $this->failure($event, 'rejected', 'offline_gps_missing', 'GPS obbligatorio non disponibile.');
+            $anomalyDetails = null;
+            if ($free) {
+                $assessment = $this->anomalies->assessFree($intervention, $operator, $latitude, $longitude, $accuracy, $device->device_token_hash, $event['reason'] ?? null, $clientAt);
+                if ($assessment['status'] === 'rejected') {
+                    $code = collect(['free_attendance_reason_required', 'free_attendance_gps_missing', 'revoked_device', 'operator_not_assigned'])->first(fn (string $candidate): bool => in_array($candidate, $assessment['codes'], true)) ?? 'free_attendance';
+
+                    return $this->failure($event, 'rejected', $code, $assessment['reason']);
                 }
-                $warnings[] = 'offline_gps_missing';
-            } elseif ($intervention->site->latitude !== null && $intervention->site->longitude !== null) {
-                $distance = $this->geo->distanceInMeters((float) $intervention->site->latitude, (float) $intervention->site->longitude, $latitude, $longitude);
-                if ($distance > ($point->allowed_radius_meters ?? $intervention->site->allowed_radius_meters)) {
-                    $warnings[] = 'outside_allowed_radius';
+                $warnings = [...$warnings, ...$assessment['codes']];
+                $distance = $assessment['distance'];
+                $anomalyDetails = $assessment['details'];
+            } else {
+                if ($latitude === null || $longitude === null) {
+                    if ($point->require_gps && ! config('attendance.allow_missing_gps')) {
+                        return $this->failure($event, 'rejected', 'offline_gps_missing', 'GPS obbligatorio non disponibile.');
+                    }
+                    $warnings[] = 'offline_gps_missing';
+                } elseif ($intervention->site->latitude !== null && $intervention->site->longitude !== null) {
+                    $distance = $this->geo->distanceInMeters((float) $intervention->site->latitude, (float) $intervention->site->longitude, $latitude, $longitude);
+                    if ($distance > ($point->allowed_radius_meters ?? $intervention->site->allowed_radius_meters)) {
+                        $warnings[] = 'outside_allowed_radius';
+                    }
                 }
-            }
-            if ($accuracy !== null && $accuracy > config('attendance.poor_accuracy_meters')) {
-                $warnings[] = 'gps_low_accuracy';
+                if ($accuracy !== null && $accuracy > config('attendance.poor_accuracy_meters')) {
+                    $warnings[] = 'gps_low_accuracy';
+                }
             }
             $warnings = array_values(array_unique($warnings));
             $syncStatus = count($warnings) > 1 ? 'warning' : 'synced';
-            $scan = AttendanceScan::create(['attendance_point_id' => $point->id, 'site_id' => $intervention->site_id, 'operator_id' => $operator->id, 'intervention_id' => $intervention->id, 'credential_type' => $type, 'scanned_at' => $receivedAt, 'authenticated' => true, 'resulted_in_attendance' => true, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'ip_address' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'status' => $syncStatus === 'warning' ? 'warning' : 'attendance_created', 'anomaly_reasons' => $warnings, 'metadata' => ['origin' => 'offline', 'client_event_uuid' => $event['client_event_uuid']]]);
-            $record = AttendanceRecord::create(['intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id, 'attendance_point_id' => $point->id, 'attendance_scan_id' => $scan->id, 'type' => $event['type'], 'method' => $type, 'recorded_at' => $clientAt, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(), 'status' => $syncStatus === 'warning' ? 'warning' : 'valid', 'anomaly_codes' => $warnings, 'anomaly_reason' => collect($warnings)->map(fn ($code) => $this->anomalies->label($code))->implode(' '), 'metadata' => ['normalized_event' => collect($event)->except(['offline_authorization', '_received_order'])->all(), 'tenant' => $tenant], 'client_event_uuid' => $event['client_event_uuid'], 'origin' => 'offline', 'client_recorded_at' => $clientAt, 'server_received_at' => $receivedAt, 'client_timezone' => $event['client_timezone'], 'client_utc_offset_minutes' => $event['client_utc_offset_minutes'], 'sync_delay_seconds' => $delay, 'sync_status' => $syncStatus, 'offline_authorization_date' => $authorization['date'], 'offline_authorization_expires_at' => CarbonImmutable::createFromTimestamp($authorization['exp']), 'local_sequence' => $event['local_sequence'], 'client_last_server_time' => $event['last_server_time'] ?? null, 'client_last_sync_at' => $event['last_sync_at'] ?? null]);
+            $scan = $free ? null : AttendanceScan::create(['attendance_point_id' => $point->id, 'site_id' => $intervention->site_id, 'operator_id' => $operator->id, 'intervention_id' => $intervention->id, 'credential_type' => $method, 'scanned_at' => $receivedAt, 'authenticated' => true, 'resulted_in_attendance' => true, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'ip_address' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'status' => $syncStatus === 'warning' ? 'warning' : 'attendance_created', 'anomaly_reasons' => $warnings, 'metadata' => ['origin' => 'offline', 'client_event_uuid' => $event['client_event_uuid']]]);
+            $record = AttendanceRecord::create(['intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id, 'attendance_point_id' => $point?->id, 'attendance_scan_id' => $scan?->id, 'type' => $event['type'], 'method' => $method, 'reason' => filled($event['reason'] ?? null) ? trim($event['reason']) : null, 'recorded_at' => $clientAt, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(), 'status' => $syncStatus === 'warning' ? 'warning' : 'valid', 'anomaly_codes' => $warnings, 'anomaly_details' => $anomalyDetails, 'anomaly_reason' => collect($warnings)->map(fn ($code) => $this->anomalies->label($code))->implode(' '), 'metadata' => ['normalized_event' => collect($event)->except(['offline_authorization', '_received_order'])->all(), 'tenant' => $tenant], 'client_event_uuid' => $event['client_event_uuid'], 'origin' => 'offline', 'client_recorded_at' => $clientAt, 'server_received_at' => $receivedAt, 'client_timezone' => $event['client_timezone'], 'client_utc_offset_minutes' => $event['client_utc_offset_minutes'], 'sync_delay_seconds' => $delay, 'sync_status' => $syncStatus, 'offline_authorization_date' => $authorization['date'], 'offline_authorization_expires_at' => CarbonImmutable::createFromTimestamp($authorization['exp']), 'local_sequence' => $event['local_sequence'], 'client_last_server_time' => $event['last_server_time'] ?? null, 'client_last_sync_at' => $event['last_sync_at'] ?? null]);
             if ($event['type'] === 'start' && $intervention->status === InterventionStatus::Scheduled) {
                 $intervention->update(['status' => InterventionStatus::InProgress, 'actual_start' => $clientAt, 'updated_by' => $request->user('tenant_web')?->id]);
             }

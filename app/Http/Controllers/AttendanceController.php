@@ -21,7 +21,7 @@ class AttendanceController extends Controller
     public function showCredential(Request $request, string $tenant, string $type, string $token): View|RedirectResponse
     {
         abort_unless(in_array($type, ['nfc', 'qr'], true), 404);
-        $point = $type === 'nfc' ? $this->tokens->resolveNfcToken($token) : $this->tokens->resolveQrToken($token);
+        $point = $type === 'nfc' ? $this->tokens->resolveNfcTokenForAudit($token) : $this->tokens->resolveQrTokenForAudit($token);
         abort_unless($point, 404);
         $enabled = $point->active && $point->site?->active && ($type === 'nfc' ? $point->nfc_enabled : $point->qr_enabled);
         $scan = $this->scan($request, $point, $type, $enabled);

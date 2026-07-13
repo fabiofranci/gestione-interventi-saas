@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AttendanceMethod;
 use App\Models\AttendanceRecord;
 use App\Models\Client;
 use App\Models\Intervention;
@@ -115,7 +116,7 @@ class OfflineAttendanceSyncTest extends TestCase
 
         $revoked = $this->context('offline-revoked');
         $revoked['point']->update(['active' => false]);
-        $this->sync($revoked, [$this->event($revoked)])->assertJsonPath('results.0.status', 'rejected')->assertJsonPath('results.0.conflict_code', 'offline_point_inactive');
+        $this->sync($revoked, [$this->event($revoked)])->assertJsonPath('results.0.status', 'rejected')->assertJsonPath('results.0.conflict_code', 'attendance_point_inactive');
 
         $reassigned = $this->context('offline-reassigned');
         $other = Operator::create(['name' => 'Altro', 'active' => true]);
@@ -149,6 +150,43 @@ class OfflineAttendanceSyncTest extends TestCase
         $this->sync($expired, [$event])->assertJsonPath('results.0.status', 'rejected')->assertJsonPath('results.0.conflict_code', 'offline_authorization_expired');
     }
 
+    public function test_offline_free_attendance_is_pointless_audited_and_idempotent(): void
+    {
+        $context = $this->context('offline-free');
+        $event = $this->freeEvent($context);
+
+        $first = $this->sync($context, [$event])->assertOk()->assertJsonPath('results.0.status', 'warning')->assertJsonFragment(['free_attendance'])->json('results.0');
+        $second = $this->sync($context, [$event])->assertOk()->json('results.0');
+
+        app(TenantManager::class)->initialize($context['tenant']);
+        $record = AttendanceRecord::query()->sole();
+        $this->assertSame('duplicate', $second['status']);
+        $this->assertSame($first['attendance_record_public_id'], $second['attendance_record_public_id']);
+        $this->assertSame(AttendanceMethod::Free, $record->method);
+        $this->assertSame('offline', $record->origin);
+        $this->assertNull($record->attendance_point_id);
+        $this->assertNull($record->attendance_scan_id);
+    }
+
+    public function test_offline_free_anomalies_require_reason_and_gps_is_recalculated(): void
+    {
+        $context = $this->context('offline-free-warning');
+        $event = $this->freeEvent($context);
+        $event['latitude'] = 44.0;
+        $event['longitude'] = 11.0;
+        $event['accuracy'] = 150;
+        $this->sync($context, [$event])->assertJsonPath('results.0.conflict_code', 'free_attendance_reason_required');
+
+        $event['client_event_uuid'] = (string) Str::uuid();
+        $event['reason'] = 'Ingresso alternativo autorizzato.';
+        $this->sync($context, [$event])->assertJsonPath('results.0.status', 'warning')->assertJsonFragment(['free_attendance_outside_radius'])->assertJsonFragment(['free_attendance_low_accuracy']);
+
+        app(TenantManager::class)->initialize($context['tenant']);
+        $record = AttendanceRecord::query()->sole();
+        $this->assertGreaterThan(150, (float) $record->distance_from_site);
+        $this->assertSame('Ingresso alternativo autorizzato.', $record->reason);
+    }
+
     private function context(string $slug): array
     {
         $database = tempnam(sys_get_temp_dir(), 'offline-sync-');
@@ -173,6 +211,11 @@ class OfflineAttendanceSyncTest extends TestCase
     private function event(array $context, string $type = 'start', int $sequence = 1, string $at = '2026-07-12T10:00:00+00:00'): array
     {
         return ['client_event_uuid' => (string) Str::uuid(), 'intervention_public_id' => $context['intervention']->public_id, 'site_public_id' => $context['site']->public_id, 'attendance_point_public_id' => $context['point']->public_id, 'credential_type' => 'nfc', 'credential_hash' => $context['point']->nfc_token_hash, 'type' => $type, 'client_recorded_at' => $at, 'client_timezone' => 'UTC', 'client_utc_offset_minutes' => 0, 'latitude' => 43.843, 'longitude' => 10.5079, 'accuracy' => 10, 'local_sequence' => $sequence, 'last_server_time' => '2026-07-12T09:30:00+00:00', 'last_sync_at' => '2026-07-12T09:30:00+00:00'];
+    }
+
+    private function freeEvent(array $context, string $type = 'start', int $sequence = 1): array
+    {
+        return ['client_event_uuid' => (string) Str::uuid(), 'intervention_public_id' => $context['intervention']->public_id, 'site_public_id' => $context['site']->public_id, 'attendance_point_public_id' => null, 'attendance_method' => 'free', 'credential_type' => 'free', 'credential_hash' => null, 'reason' => null, 'type' => $type, 'client_recorded_at' => '2026-07-12T10:00:00+00:00', 'client_timezone' => 'UTC', 'client_utc_offset_minutes' => 0, 'latitude' => 43.843, 'longitude' => 10.5079, 'accuracy' => 10, 'local_sequence' => $sequence, 'last_server_time' => '2026-07-12T09:30:00+00:00', 'last_sync_at' => '2026-07-12T09:30:00+00:00'];
     }
 
     private function payload(array $context, array $events): array

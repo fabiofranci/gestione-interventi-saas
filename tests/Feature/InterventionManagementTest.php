@@ -141,7 +141,7 @@ class InterventionManagementTest extends TestCase
         app(TenantManager::class)->forget();
         $this->actingAs($admin, 'tenant_web');
         $this->get("/t/{$tenant->slug}/admin/interventions")->assertOk();
-        $this->get("/t/{$tenant->slug}/admin/calendario-interventi")->assertOk();
+        $this->get("/t/{$tenant->slug}/admin/calendario")->assertOk();
         $this->get("/t/{$tenant->slug}/admin")->assertOk();
     }
 

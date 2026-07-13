@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendancePointCredentialController;
+use App\Http\Controllers\FreeAttendanceController;
+use App\Http\Controllers\InterventionCalendarController;
 use App\Http\Controllers\OfflineAttendanceSyncController;
 use App\Http\Controllers\OperatorAuthController;
 use App\Http\Controllers\OperatorController;
@@ -27,6 +29,7 @@ Route::prefix('t/{tenant}')->middleware(['tenant', 'tenant.session'])->group(fun
         Route::post('operatore/credentials/resolve', [OperatorCredentialController::class, 'resolve'])->middleware('throttle:30,1')->name('operator.credentials.resolve');
         Route::post('operatore/offline-data/sync', OperatorOfflineDataController::class)->middleware('throttle:12,1')->name('operator.offline-data.sync');
         Route::post('operatore/offline-attendance/sync', OfflineAttendanceSyncController::class)->middleware('throttle:12,1')->name('operator.offline-attendance.sync');
+        Route::post('operatore/timbratura-libera', FreeAttendanceController::class)->middleware('throttle:20,1')->name('operator.free-attendance.store');
         Route::post('timbra/{type}/{token}', [AttendanceController::class, 'storeCredential'])->where('type', 'nfc|qr')->middleware('throttle:20,1')->name('attendance.credential.store');
         Route::post('timbra/{token}', [AttendanceController::class, 'store'])->middleware('throttle:20,1')->name('attendance.store');
         Route::get('admin/attendance-points/{point}/qr.svg', [AttendancePointCredentialController::class, 'qr'])->name('attendance-point.qr');
@@ -35,6 +38,8 @@ Route::prefix('t/{tenant}')->middleware(['tenant', 'tenant.session'])->group(fun
         Route::post('admin/sites/{site}/geocoding/search', [SiteGeocodingController::class, 'search'])->middleware('throttle:10,1')->name('sites.geocoding.search');
         Route::post('admin/sites/{site}/geocoding/reverse', [SiteGeocodingController::class, 'reverse'])->middleware('throttle:10,1')->name('sites.geocoding.reverse');
         Route::post('admin/sites/{site}/coordinates', [SiteGeocodingController::class, 'update'])->middleware('throttle:20,1')->name('sites.coordinates.update');
+        Route::get('admin/calendar/interventions', [InterventionCalendarController::class, 'index'])->middleware('throttle:60,1')->name('calendar.interventions.index');
+        Route::patch('admin/calendar/interventions/{publicId}/schedule', [InterventionCalendarController::class, 'update'])->middleware('throttle:30,1')->name('calendar.interventions.update');
     });
 });
 

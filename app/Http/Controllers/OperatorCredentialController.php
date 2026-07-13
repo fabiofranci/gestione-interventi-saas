@@ -22,7 +22,7 @@ class OperatorCredentialController extends Controller
 
         $operator = $request->user('tenant_web')?->operator;
         abort_unless($operator?->active, 403, 'Utente non associato a un operatore attivo.');
-        $point = $parsed['type'] === 'nfc' ? $tokens->resolveNfcPayload($data['payload']) : $tokens->resolveQrPayload($data['payload']);
+        $point = $parsed['type'] === 'nfc' ? $tokens->resolveNfcTokenForAudit($parsed['code']) : $tokens->resolveQrTokenForAudit($parsed['code']);
         if (! $point) {
             return response()->json(['message' => 'Credenziale non riconosciuta.'], 404);
         }
