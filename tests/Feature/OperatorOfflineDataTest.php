@@ -130,6 +130,17 @@ class OperatorOfflineDataTest extends TestCase
         $this->assertStringContainsString("url.pathname.includes('/admin')", $worker);
     }
 
+    public function test_operator_home_hides_technical_sync_details_until_action_is_required(): void
+    {
+        $blade = file_get_contents(resource_path('views/operator/home.blade.php'));
+
+        $this->assertStringNotContainsString('Dati disponibili offline', $blade);
+        $this->assertStringNotContainsString('Ultimo accesso online', $blade);
+        $this->assertStringNotContainsString('Ultima sincronizzazione', $blade);
+        $this->assertStringContainsString('id="offline-queue-card" class="card" hidden', $blade);
+        $this->assertStringContainsString("Intl.DateTimeFormat('it-IT'", $blade);
+    }
+
     private function tenantData(string $slug): array
     {
         $database = tempnam(sys_get_temp_dir(), 'offline-');

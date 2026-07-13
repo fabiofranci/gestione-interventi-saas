@@ -67,10 +67,14 @@ Sono già presenti:
 - token NFC e QR distinti;
 - QR locali SVG e PNG;
 - targhetta HTML stampabile;
-- PWA operatore;
+- PWA operatore con lettura NFC, scanner QR interno e fallback manuale controllato;
+- dataset operativo in IndexedDB, autorizzazione offline giornaliera e sincronizzazione automatica;
+- coda offline e endpoint batch idempotente con validazione server e gestione conflitti;
+- timbratura libera online e offline;
+- geocodifica OpenStreetMap/Nominatim e mappa Leaflet locale per i cantieri;
 - route pubbliche NFC/QR e route unificata legacy.
 
-La lettura NFC/QR interna, IndexedDB operativo e sincronizzazione offline descritti più avanti costituiscono l’architettura definitiva della demo ancora da completare.
+Restano da consolidare soprattutto le prove su dispositivi reali, la rifinitura grafica, i dati demo Modo Service e il manuale cliente finale.
 
 ## Pannelli e autenticazione
 
@@ -151,6 +155,8 @@ La web app operatore è Blade mobile-first, separata da Filament e ottimizzata p
 
 La PWA comprende manifest, service worker, IndexedDB, stato online/offline, lettore NFC interno e scanner QR interno. Il service worker non deve inventare risposte di login o timbratura: gli eventi offline vengono accodati esplicitamente in IndexedDB e validati dal server alla sincronizzazione.
 
+La sincronizzazione del dataset operativo avviene automaticamente e senza mostrare dettagli tecnici nella schermata ordinaria. La scheda **Timbrature da sincronizzare** compare soltanto quando esistono eventi locali pendenti, rifiutati o in conflitto. Gli eventuali orari mostrati dalla PWA sono formattati nel fuso locale del dispositivo; i timestamp UTC originali restano conservati per audit e sincronizzazione.
+
 Route principali:
 
 ```text
@@ -158,7 +164,8 @@ Route principali:
 /t/{tenant}/admin
 /t/{tenant}/operatore
 /t/{tenant}/operatore/*
-endpoint batch tenant-aware di sincronizzazione da implementare
+POST /t/{tenant}/operatore/offline-data/sync
+POST /t/{tenant}/operatore/offline-attendance/sync
 ```
 
 Non documentare `/n/{code}` come architettura definitiva.
@@ -327,7 +334,7 @@ Una timbratura offline deve restare riconoscibile come tale e `pending` fino all
 
 ## Sincronizzazione batch
 
-Realizzare un endpoint batch tenant-aware. Il server deve:
+L'endpoint batch tenant-aware è implementato. Il server deve continuare a:
 
 - autenticare utente e dispositivo;
 - verificare l’autorizzazione offline giornaliera;
@@ -452,11 +459,13 @@ I QR sono generati localmente con `endroid/qr-code` 6.0.9. Non usare servizi est
 
 Sono disponibili SVG, PNG e targhetta HTML stampabile A5 con layout NFC + QR oppure solo QR. La targhetta non deve stampare il token come testo, non deve includere la navigazione Filament e deve indicare che la posizione viene richiesta esclusivamente durante la timbratura.
 
+La targhetta mostra in alto nome e indirizzo completo del cantiere, oltre al nome del punto. L'istruzione di accesso alla PWA deve restare compatta su una sola riga nel layout A5.
+
 Non generare PDF server-side per la targhetta nella demo.
 
 ## Filament e dashboard timbrature
 
-Il gruppo tenant `Timbrature` contiene punti di timbratura, registro scansioni in sola lettura e registro timbrature con anomalie e rettifica.
+Il gruppo tenant `Timbrature` usa le etichette **Punti di timbratura**, **Scansioni NFC/QR** e **Timbrature**. Il gruppo `Anagrafiche` usa **Utenti e accessi** per la gestione delle credenziali tenant.
 
 La dashboard tenant mostra:
 
@@ -520,6 +529,7 @@ Dopo ogni modifica:
 - eseguire `php artisan migrate:status` quando si aggiungono migration;
 - eseguire `npm run build` quando cambia il frontend;
 - eseguire `git diff --check`;
+- aggiornare `AGENTS.md`, `README.md` o la procedura in `docs/` quando cambiano architettura, stato implementato, flussi utente o procedure operative;
 - riepilogare i file modificati;
 - non fare commit salvo richiesta esplicita.
 
@@ -527,18 +537,11 @@ Non applicare migration reali durante lo sviluppo senza richiesta esplicita. Non
 
 ## Attività residue della demo
 
-1. Prototipo lettura NFC dentro la PWA.
-2. Scanner QR interno.
-3. Sincronizzazione giornaliera dati in IndexedDB.
-4. Login online e autorizzazione offline giornaliera.
-5. Coda timbrature offline.
-6. Endpoint batch di sincronizzazione.
-7. Validazione server e gestione conflitti.
-8. Interfaccia stato online/offline.
-9. Test reali con tag NFC.
-10. Rifinitura grafica.
-11. Dati demo Modo Service.
-12. Manuale cliente PDF finale obbligatorio.
+1. Test reali con tag NFC e dispositivi Android compatibili.
+2. Test reali dello scanner QR sui browser target e verifica dei fallback.
+3. Rifinitura grafica del pannello tenant e della PWA.
+4. Dati demo Modo Service.
+5. Manuale cliente PDF finale obbligatorio.
 
 ## Fuori scope per la demo
 

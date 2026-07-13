@@ -29,7 +29,9 @@ class TenantUserResource extends Resource
 
     protected static ?string $navigationLabel = 'Utenti e accessi';
 
-    protected static ?string $modelLabel = 'utente tenant';
+    protected static ?string $modelLabel = 'utente';
+
+    protected static ?string $pluralModelLabel = 'utenti e accessi';
 
     protected static ?int $navigationSort = 4;
 

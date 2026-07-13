@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Exceptions\InvalidAttendance;
 use App\Filament\Tenant\Pages\DemoPreparation;
+use App\Filament\Tenant\Resources\AttendancePoints\AttendancePointResource;
+use App\Filament\Tenant\Resources\AttendanceRecords\AttendanceRecordResource;
+use App\Filament\Tenant\Resources\AttendanceScans\AttendanceScanResource;
 use App\Filament\Tenant\Resources\TenantUsers\TenantUserResource;
 use App\Http\Middleware\InitializeTenantBySlug;
 use App\Http\Middleware\PersistTenantSlugInSession;
@@ -213,7 +216,20 @@ class AttendanceFlowTest extends TestCase
         $admin = $user->refresh();
         app(TenantManager::class)->forget();
         auth()->forgetGuards();
-        $this->actingAs($admin, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertOk()->assertSee('Apri l’app Gestione Interventi');
+        $this->actingAs($admin, 'tenant_web')
+            ->withSession(["attendance_plain_qr.{$point->id}" => $token])
+            ->get($url)
+            ->assertOk()
+            ->assertSeeInOrder(['Gestione Interventi', 'Sede', 'Via Test'])
+            ->assertSee('Apri l’app Gestione Interventi');
+    }
+
+    public function test_attendance_and_tenant_user_resource_labels_are_localized(): void
+    {
+        $this->assertSame('punti di timbratura', AttendancePointResource::getPluralModelLabel());
+        $this->assertSame('scansioni NFC/QR', AttendanceScanResource::getPluralModelLabel());
+        $this->assertSame('timbrature', AttendanceRecordResource::getPluralModelLabel());
+        $this->assertSame('utenti e accessi', TenantUserResource::getPluralModelLabel());
     }
 
     public function test_payload_resolution_endpoint_requires_auth_and_creates_only_preview(): void

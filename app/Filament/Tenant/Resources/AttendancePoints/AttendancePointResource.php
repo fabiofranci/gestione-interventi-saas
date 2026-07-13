@@ -36,6 +36,8 @@ class AttendancePointResource extends Resource
 
     protected static ?string $modelLabel = 'punto di timbratura';
 
+    protected static ?string $pluralModelLabel = 'punti di timbratura';
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([Select::make('site_id')->label('Cantiere')->relationship('site', 'name')->required()->searchable()->preload(), TextInput::make('name')->required(), Toggle::make('nfc_enabled')->default(true), Toggle::make('qr_enabled')->default(true), Toggle::make('require_gps')->default(true), TextInput::make('allowed_radius_meters')->numeric()->minValue(1)->label('Raggio personalizzato (m)'), Toggle::make('active')->default(true), Textarea::make('notes')->columnSpanFull()]);

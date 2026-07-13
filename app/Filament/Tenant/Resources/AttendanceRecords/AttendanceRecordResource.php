@@ -26,6 +26,10 @@ class AttendanceRecordResource extends Resource
 
     protected static ?string $navigationLabel = 'Timbrature';
 
+    protected static ?string $modelLabel = 'timbratura';
+
+    protected static ?string $pluralModelLabel = 'timbrature';
+
     public static function table(Table $table): Table
     {
         return $table->columns([

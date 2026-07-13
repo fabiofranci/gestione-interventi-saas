@@ -23,6 +23,10 @@ class AttendanceScanResource extends Resource
 
     protected static ?string $navigationLabel = 'Scansioni NFC/QR';
 
+    protected static ?string $modelLabel = 'scansione NFC/QR';
+
+    protected static ?string $pluralModelLabel = 'scansioni NFC/QR';
+
     public static function table(Table $table): Table
     {
         return $table->columns([TextColumn::make('scanned_at')->label('Ora')->dateTime('d/m/Y H:i:s')->sortable(), TextColumn::make('credential_type')->label('Tipo')->badge(), TextColumn::make('attendancePoint.name')->label('Punto'), TextColumn::make('site.name')->label('Cantiere'), TextColumn::make('operator.name')->label('Operatore'), IconColumn::make('authenticated')->label('Autenticata')->boolean(), IconColumn::make('resulted_in_attendance')->label('Timbratura')->boolean(), TextColumn::make('status')->badge(), TextColumn::make('distance_from_site')->suffix(' m'), TextColumn::make('accuracy')->suffix(' m'), TextColumn::make('ip_address')->label('IP')])
