@@ -15,7 +15,7 @@ class CalendarioInterventi extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendar;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operatività';
+    protected static string|\UnitEnum|null $navigationGroup = 'Interventi';
 
     protected static ?string $navigationLabel = 'Calendario';
 

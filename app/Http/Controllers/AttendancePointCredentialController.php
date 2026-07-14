@@ -3,33 +3,44 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendancePoint;
+use App\Services\AttendancePointTokenService;
 use App\Services\QrCodeService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\View\View;
 
 class AttendancePointCredentialController extends Controller
 {
-    public function qr(Request $request, string $tenant, string $point, QrCodeService $qr): Response
+    public function qr(Request $request, string $tenant, string $point, QrCodeService $qr, AttendancePointTokenService $tokens): Response
     {
         $attendancePoint = $this->adminPoint($request, $point);
+        $payload = $tokens->qrPayload($attendancePoint);
 
-        return response($qr->svg($this->qrPayload($request, $attendancePoint)), 200, ['Content-Type' => 'image/svg+xml', 'Cache-Control' => 'no-store']);
+        return $payload === null
+            ? $this->credentialUnavailable($attendancePoint)
+            : response($qr->svg($payload), 200, ['Content-Type' => 'image/svg+xml', 'Cache-Control' => 'no-store']);
     }
 
-    public function png(Request $request, string $tenant, string $point, QrCodeService $qr): Response
+    public function png(Request $request, string $tenant, string $point, QrCodeService $qr, AttendancePointTokenService $tokens): Response
     {
         $attendancePoint = $this->adminPoint($request, $point);
+        $payload = $tokens->qrPayload($attendancePoint);
 
-        return response($qr->png($this->qrPayload($request, $attendancePoint)), 200, ['Content-Type' => 'image/png', 'Content-Disposition' => 'attachment; filename="qr-punto-'.$attendancePoint->id.'.png"', 'Cache-Control' => 'no-store']);
+        return $payload === null
+            ? $this->credentialUnavailable($attendancePoint)
+            : response($qr->png($payload), 200, ['Content-Type' => 'image/png', 'Content-Disposition' => 'attachment; filename="qr-punto-'.$attendancePoint->id.'.png"', 'Cache-Control' => 'no-store']);
     }
 
-    public function label(Request $request, string $tenant, string $point, QrCodeService $qr): View
+    public function label(Request $request, string $tenant, string $point, QrCodeService $qr, AttendancePointTokenService $tokens): Response
     {
         $attendancePoint = $this->adminPoint($request, $point);
-        $qrSvg = $qr->svg($this->qrPayload($request, $attendancePoint), 520);
+        $payload = $tokens->qrPayload($attendancePoint);
+        if ($payload === null) {
+            return $this->credentialUnavailable($attendancePoint);
+        }
 
-        return view('operator.attendance-label', compact('attendancePoint', 'qrSvg'));
+        $qrSvg = $qr->svg($payload, 520);
+
+        return response()->view('operator.attendance-label', compact('attendancePoint', 'qrSvg'));
     }
 
     private function adminPoint(Request $request, string $point): AttendancePoint
@@ -39,11 +50,8 @@ class AttendancePointCredentialController extends Controller
         return AttendancePoint::query()->with('site')->findOrFail($point);
     }
 
-    private function qrPayload(Request $request, AttendancePoint $point): string
+    private function credentialUnavailable(AttendancePoint $point): Response
     {
-        $token = $request->session()->get("attendance_plain_qr.{$point->id}");
-        abort_unless(is_string($token) && filled($token), 409, 'Il token QR non è recuperabile. Genera o rigenera la credenziale per visualizzarlo in questa sessione.');
-
-        return 'GI1:Q:'.$token;
+        return response()->view('admin.attendance-credential-unavailable', ['attendancePoint' => $point], 409, ['Cache-Control' => 'no-store']);
     }
 }

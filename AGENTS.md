@@ -61,6 +61,7 @@ Sono già presenti:
 - utenti tenant, operatori, clienti e cantieri;
 - interventi, calendario e dashboard;
 - interventi multi-operatore con caposquadra e squadra molti-a-molti;
+- serie settimanali ricorrenti con squadra predefinita e generazione idempotente di vere occorrenze `Intervention`;
 - `AttendancePoint`, `AttendanceRecord`, `AttendanceScan` e `OperatorDevice`;
 - acquisizione GPS e calcolo distanza;
 - anomalie strutturate e rettifiche amministrative non distruttive;
@@ -72,6 +73,7 @@ Sono già presenti:
 - coda offline e endpoint batch idempotente con validazione server e gestione conflitti;
 - timbratura libera online e offline;
 - geocodifica OpenStreetMap/Nominatim e mappa Leaflet locale per i cantieri;
+- gestione documentale tenant-aware con allegati privati per cantieri e operatori, audit e scadenze;
 - route pubbliche NFC/QR e route unificata legacy.
 
 Restano da consolidare soprattutto le prove su dispositivi reali, la rifinitura grafica, i dati demo Modo Service e il manuale cliente finale.
@@ -118,8 +120,30 @@ Policy stato intervento per la demo:
 
 - il primo start valido porta l’intervento in `in_progress`;
 - gli start e gli end dei membri sono presenze individuali;
-- il primo end non completa l’intervento per tutta la squadra;
-- il completamento complessivo resta un’azione amministrativa/manuale esplicita.
+- con un solo operatore, il suo end completa l’intervento;
+- con una squadra, l’intervento resta `in_progress` finché esiste almeno una presenza aperta;
+- quando non restano presenze aperte e almeno una presenza è stata completata, l’intervento passa a `completed`;
+- un operatore assegnato che non ha mai iniziato non blocca il completamento;
+- il completamento amministrativo manuale resta disponibile per gestire eccezioni e rettifiche operative.
+
+Le righe `AttendanceRecord` start/end restano la fonte primaria e immutabile. L’end valido è collegato allo start tramite `paired_record_id` e persiste `started_at`, `ended_at` e `duration_seconds`. `InterventionActualsService` è l’unico servizio che abbina le presenze, aggiorna gli aggregati e ricalcola lo stato dopo una timbratura online o offline.
+
+Gli aggregati dell’intervento distinguono:
+
+- `first_started_at` e `last_ended_at`: estremi delle presenze registrate, disponibili anche durante un intervento ancora in corso;
+- `total_work_seconds`: durata cronologica tra primo start e ultimo end;
+- `total_operator_seconds`: somma delle durate personali, cioè ore uomo;
+- conteggi di operatori entrati, terminati e presenze aperte.
+
+## Interventi ricorrenti
+
+Le configurazioni ricorrenti tenant sono salvate in `recurring_intervention_series`; la squadra predefinita usa `recurring_intervention_operator`. Per la demo è supportata la frequenza settimanale con intervallo 1, 2 o 3 e giorni ISO da 1 (lunedì) a 7 (domenica).
+
+La settimana contenente `start_date`, con lunedì come primo giorno ISO, è la settimana zero. Una data candidata è valida quando il suo giorno ISO è selezionato e `settimane_trascorse % interval === 0`. Questo rende stabile anche la cadenza quindicinale.
+
+`RecurringInterventionGeneratorService` genera esplicitamente normali record `Intervention`, collegati tramite `recurring_series_id`, `recurrence_date` e chiave univoca. La generazione è tenant-aware, transazionale e idempotente; non deve avvenire durante query, accessor o caricamento del calendario.
+
+Ogni occorrenza copia cantiere, titolo, descrizione, orari, caposquadra e pivot squadra. PWA, dataset offline e timbrature usano esclusivamente l'occorrenza e `intervention_operator`, mai direttamente la squadra della serie. Una modifica rilevante alla singola occorrenza imposta `is_recurrence_exception`; gli aggiornamenti massivi futuri ignorano eccezioni, completati e annullati.
 
 ## Ordine critico dei middleware tenant
 
@@ -155,6 +179,8 @@ La web app operatore è Blade mobile-first, separata da Filament e ottimizzata p
 
 La PWA comprende manifest, service worker, IndexedDB, stato online/offline, lettore NFC interno e scanner QR interno. Il service worker non deve inventare risposte di login o timbratura: gli eventi offline vengono accodati esplicitamente in IndexedDB e validati dal server alla sincronizzazione.
 
+L'identità visiva della PWA usa gli asset locali ufficiali in `public/images/brand`, la palette centralizzata in `resources/css/operator.css` e un manifest tenant-aware in `/t/{tenant}/manifest.webmanifest`. Il service worker può aggiornare esclusivamente la propria Cache Storage statica: non deve eliminare IndexedDB o eventi di timbratura pending.
+
 La sincronizzazione del dataset operativo avviene automaticamente e senza mostrare dettagli tecnici nella schermata ordinaria. La scheda **Timbrature da sincronizzare** compare soltanto quando esistono eventi locali pendenti, rifiutati o in conflitto. Gli eventuali orari mostrati dalla PWA sono formattati nel fuso locale del dispositivo; i timestamp UTC originali restano conservati per audit e sincronizzazione.
 
 Route principali:
@@ -185,8 +211,8 @@ Non documentare `/n/{code}` come architettura definitiva.
 
 Ogni `AttendancePoint` dispone di credenziali indipendenti:
 
-- NFC: `nfc_token_hash`, `nfc_token_prefix`, `nfc_last_used_at`;
-- QR: `qr_token_hash`, `qr_token_prefix`, `qr_last_used_at`.
+- NFC: `nfc_token_hash`, `nfc_token_encrypted`, `nfc_token_prefix`, `nfc_generated_at`, `nfc_last_used_at`, `nfc_revoked_at`;
+- QR: `qr_token_hash`, `qr_token_encrypted`, `qr_token_prefix`, `qr_generated_at`, `qr_last_used_at`, `qr_revoked_at`.
 
 Formato fisico definitivo:
 
@@ -199,8 +225,9 @@ I codici:
 
 - sono casuali, indipendenti, non prevedibili e con almeno 32 byte di entropia;
 - non contengono dati sensibili o ID progressivi;
-- sono memorizzati esclusivamente come SHA-256;
-- sono disponibili in chiaro solo durante creazione o rigenerazione;
+- usano l'hash SHA-256 per la risoluzione e la validazione operativa;
+- sono conservati anche cifrati a riposo tramite il cast Laravel `encrypted`, basato su `APP_KEY`, esclusivamente per ristampa e gestione amministrativa autorizzata;
+- non dipendono dalla sessione browser e restano ristampabili fino a rigenerazione o revoca;
 - non devono essere registrati integralmente nei log;
 - possono essere rigenerati o disattivati separatamente.
 - identificano un `AttendancePoint`;
@@ -210,7 +237,9 @@ I codici:
 
 Il formato potrà essere affinato mantenendo il versionamento `GI1`.
 
-Rigenerare NFC non invalida QR e viceversa. Se il token QR viene perso deve essere rigenerato: non è recuperabile dal database.
+Rigenerare NFC non invalida QR e viceversa. La rigenerazione sostituisce immediatamente hash e valore cifrato della sola credenziale interessata e registra un evento di audit privo del token. Disattivare il punto rende entrambe le credenziali inutilizzabili senza cancellarne il ciphertext; riattivarlo riusa quelle esistenti se non revocate.
+
+I punti legacy che possiedono soltanto l'hash non permettono di ricostruire il codice originale: il pannello mostra **Credenziale da rigenerare** e richiede una rigenerazione esplicita, senza modifiche automatiche durante visualizzazione o stampa. La sostituzione di `APP_KEY` rende indecifrabili i token già salvati e richiede la rigenerazione esplicita delle credenziali interessate.
 
 `public_token_hash` e `token_prefix` sono legacy temporanei, mantenuti solo per compatibilità con dati esistenti. Non usarli per nuovi punti e non introdurre nuove dipendenze da questi campi.
 
@@ -368,6 +397,8 @@ Usare una deduplicazione basata su sessione e finestra temporale per evitare rec
 
 Ogni timbratura registra intervento, operatore, cantiere, punto, scansione originaria, tipo `start`/`end`, metodo, timestamp server, GPS, precisione, distanza, dispositivo/browser, IP, stato e anomalie.
 
+Per un end correttamente abbinato sono inoltre persistiti `paired_record_id`, `started_at`, `ended_at` e `duration_seconds`. Non calcolare durate sommando liberamente tutte le righe: usare esclusivamente coppie chiuse prodotte da `InterventionActualsService`.
+
 Stati:
 
 ```text
@@ -480,6 +511,16 @@ La dashboard tenant mostra:
 
 Tutte le query devono usare esclusivamente il database tenant.
 
+## Allegati e informazioni operative
+
+Gli allegati tenant sono record polimorfici `Attachment` collegati tramite morph map esplicita `site`, `operator` e `tenant_user`. I file non sono salvati nel database né in `public/storage`: il disk `tenant_private` usa `storage/app/tenant-private` e il percorso include UUID tenant, alias dell'entità, UUID pubblico dell'entità e nome fisico casuale.
+
+Il database conserva soltanto metadata e percorso privato. MIME ed estensione vengono determinati lato server. Sono bloccati SVG, eseguibili, script e archivi; i limiti applicativi sono 15 MB per immagini, 25 MB per documenti e 150 MB per video. Limiti inferiori di PHP o web server restano prevalenti e non devono essere aggirati modificando l'infrastruttura.
+
+Gli allegati cantiere destinati alla PWA richiedono `is_operational=true` e `is_confidential=false`. Il dataset offline include esclusivamente metadata e URL autenticato, mai file binari. Gli allegati operatore sono documenti HR riservati all'amministrazione tenant e non vengono esposti automaticamente all'operatore.
+
+Il record usa soft delete e conserva normalmente il file. Sostituzione, upload, download riservato, modifica metadata, eliminazione, ripristino ed eliminazione definitiva producono `AttachmentEvent` privi di contenuto e path. L'eliminazione definitiva è riservata al ruolo più elevato attualmente disponibile nel tenant, `is_admin`.
+
 ## Sicurezza
 
 - Non committare mai `.env`.
@@ -508,9 +549,10 @@ tenant:seed-demo
 tenant:make-user
 tenant:create-attendance-point
 tenant:regenerate-attendance-credential
+tenant:generate-recurring-interventions
 ```
 
-I comandi devono inizializzare il tenant, usare solo il database tenant e dimenticarlo nel `finally`. Mostrare i token una sola volta e non salvarli in chiaro.
+I comandi devono inizializzare il tenant, usare solo il database tenant e dimenticarlo nel `finally`. I token non devono essere salvati in chiaro: il database conserva hash e ciphertext Laravel.
 
 ## Regole per Codex
 

@@ -31,6 +31,11 @@ class Client extends Model
         return $this->hasMany(Site::class);
     }
 
+    public function recurringInterventionSeries(): HasMany
+    {
+        return $this->hasMany(RecurringInterventionSeries::class);
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('active', true);

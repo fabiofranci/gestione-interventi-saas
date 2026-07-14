@@ -35,6 +35,7 @@ const eventContent = ({ event, view, timeText }) => {
     const wrapper = text('div', '', 'gi-event-content');
     const top = text('div', '', 'gi-event-topline');
     top.append(text('span', timeText, 'gi-event-time'), text('span', props.status_label, 'gi-event-status'));
+    if (props.is_recurring) top.prepend(text('span', props.is_recurrence_exception ? '↻ Eccezione' : '↻ Ricorrente', props.is_recurrence_exception ? 'gi-event-recurrence is-exception' : 'gi-event-recurrence'));
     wrapper.append(top, text('strong', event.title, 'gi-event-title'), text('span', props.site_name, 'gi-event-site'));
     if (view.type !== 'dayGridMonth') {
         wrapper.append(text('span', `${props.client_name} · ${props.leader_name || 'Senza caposquadra'}`, 'gi-event-meta'));
@@ -57,6 +58,12 @@ const showPopover = (root, event, jsEvent) => {
         text('span', `Caposquadra: ${props.leader_name || 'Non assegnato'}`),
         text('span', `Squadra: ${props.team_summary || 'Non assegnata'}`),
     );
+    if (props.is_recurring) {
+        popover.append(text('span', `Serie: ${props.recurring_series_title} · ${props.recurrence_frequency}`));
+    }
+    if (props.is_recurrence_exception) {
+        popover.append(text('strong', `Eccezione: ${props.recurrence_exception_reason || 'Modifica della singola occorrenza'}`, 'gi-popover-recurrence-exception'));
+    }
     if (props.overlap_warning) popover.append(text('strong', 'Attenzione: sovrapposizione squadra.', 'gi-popover-warning'));
     if (props.notes) popover.append(text('span', props.notes));
     if (window.innerWidth < 768) {
@@ -173,7 +180,7 @@ export const buildCalendarOptions = (root, config) => ({
     eventDidMount: ({ el, event }) => {
         el.tabIndex = 0;
         el.setAttribute('aria-label', `${event.title}, ${event.extendedProps.site_name}, ${event.extendedProps.status_label}`);
-        el.title = `${event.title} · ${event.extendedProps.site_name}`;
+        el.title = `${event.title} · ${event.extendedProps.site_name}${event.extendedProps.is_recurring ? ` · Serie: ${event.extendedProps.recurring_series_title}` : ''}${event.extendedProps.is_recurrence_exception ? ` · Eccezione: ${event.extendedProps.recurrence_exception_reason || 'sì'}` : ''}`;
     },
     eventClick: (info) => {
         info.jsEvent.preventDefault();

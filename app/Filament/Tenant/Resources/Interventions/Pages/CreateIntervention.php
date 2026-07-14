@@ -35,7 +35,7 @@ class CreateIntervention extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $this->teamMemberIds = $this->data['team_member_ids'] ?? [];
-        unset($data['status'], $data['actual_start'], $data['actual_end'], $data['cancellation_reason'], $data['team_member_ids']);
+        unset($data['status'], $data['actual_start'], $data['actual_end'], $data['first_started_at'], $data['last_ended_at'], $data['cancellation_reason'], $data['team_member_ids']);
         $data['created_by'] = Filament::auth()->id();
         $data['updated_by'] = Filament::auth()->id();
 

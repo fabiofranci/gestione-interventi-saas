@@ -17,7 +17,7 @@ class AttendanceService
 {
     private const METHODS = ['nfc', 'qr', 'free', 'admin', 'app', 'manual'];
 
-    public function __construct(private readonly InterventionService $interventions, private readonly AttendanceAnomalyService $anomalies) {}
+    public function __construct(private readonly InterventionActualsService $actuals, private readonly AttendanceAnomalyService $anomalies) {}
 
     public function start(Intervention $intervention, Operator $operator, string $method, ?AttendancePoint $point, ?float $latitude, ?float $longitude, ?float $accuracy, ?string $deviceToken, Request $request): AttendanceRecord
     {
@@ -80,12 +80,13 @@ class AttendanceService
                 throw new InvalidAttendance($assessment['reason'] ?? 'Timbratura rifiutata.');
             }
 
-            if ($type === 'start' && $intervention->status === InterventionStatus::Scheduled) {
-                $this->interventions->start($intervention, $request->user('tenant_web'));
+            $recordedAt = now();
+            if ($type === 'end' && $last?->recorded_at?->gt($recordedAt)) {
+                throw new InvalidAttendance('La fine della presenza non può precedere l’inizio.');
             }
             $record = AttendanceRecord::create([
                 'intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id,
-                'attendance_point_id' => $point?->id, 'type' => $type, 'method' => $method, 'reason' => filled($reason) ? trim($reason) : null, 'recorded_at' => now(),
+                'attendance_point_id' => $point?->id, 'type' => $type, 'method' => $method, 'reason' => filled($reason) ? trim($reason) : null, 'recorded_at' => $recordedAt,
                 'attendance_scan_id' => $request->hasSession() ? $request->session()->get('attendance_scan_id') : null,
                 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $assessment['distance'],
                 'device_token_hash' => $hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(),
@@ -106,8 +107,9 @@ class AttendanceService
                 );
                 $device->update(['last_seen_at' => now(), 'browser' => mb_substr((string) $request->userAgent(), 0, 255)]);
             }
+            $this->actuals->recordAttendance($record, $request->user('tenant_web'));
 
-            return $record;
+            return $record->refresh();
         });
     }
 }

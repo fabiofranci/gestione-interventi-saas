@@ -2,8 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\AttendanceCredentialEvent;
 use App\Models\AttendancePoint;
 use App\Models\Site;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class AttendancePointTokenService
@@ -76,18 +80,20 @@ class AttendancePointTokenService
             'token_prefix' => substr($legacy, 0, 8),
         ], $attributes));
 
-        return ['point' => $point, ...$this->createCredentialsForPoint($point)];
+        $credentials = $this->createCredentialsForPoint($point);
+
+        return ['point' => $point->refresh(), ...$credentials];
     }
 
     public function createCredentialsForPoint(AttendancePoint $point): array
     {
         $credentials = [];
-        if ($point->nfc_token_hash === null) {
-            $credentials['nfc_token'] = $code = $this->regenerateNfc($point);
+        if ($point->nfc_token_hash === null && $point->nfc_token_encrypted === null) {
+            $credentials['nfc_token'] = $code = $this->storeCredential($point, 'nfc', false);
             $credentials['nfc_payload'] = 'GI1:N:'.$code;
         }
-        if ($point->qr_token_hash === null) {
-            $credentials['qr_token'] = $code = $this->regenerateQr($point);
+        if ($point->qr_token_hash === null && $point->qr_token_encrypted === null) {
+            $credentials['qr_token'] = $code = $this->storeCredential($point, 'qr', false);
             $credentials['qr_payload'] = 'GI1:Q:'.$code;
         }
 
@@ -96,18 +102,12 @@ class AttendancePointTokenService
 
     public function regenerateNfc(AttendancePoint $point): string
     {
-        $token = $this->generateNfcToken();
-        $point->update(['nfc_token_hash' => $this->hashToken($token), 'nfc_token_prefix' => substr($token, 0, 8), 'nfc_revoked_at' => $point->nfc_token_hash ? now() : null]);
-
-        return $token;
+        return $this->storeCredential($point, 'nfc');
     }
 
     public function regenerateQr(AttendancePoint $point): string
     {
-        $token = $this->generateQrToken();
-        $point->update(['qr_token_hash' => $this->hashToken($token), 'qr_token_prefix' => substr($token, 0, 8), 'qr_revoked_at' => $point->qr_token_hash ? now() : null]);
-
-        return $token;
+        return $this->storeCredential($point, 'qr');
     }
 
     public function regenerateNfcPayload(AttendancePoint $point): string
@@ -118,6 +118,26 @@ class AttendancePointTokenService
     public function regenerateQrPayload(AttendancePoint $point): string
     {
         return 'GI1:Q:'.$this->regenerateQr($point);
+    }
+
+    public function nfcPayload(AttendancePoint $point): ?string
+    {
+        return $this->storedPayload($point, 'nfc');
+    }
+
+    public function qrPayload(AttendancePoint $point): ?string
+    {
+        return $this->storedPayload($point, 'qr');
+    }
+
+    public function revokeNfc(AttendancePoint $point): void
+    {
+        $this->revokeCredential($point, 'nfc');
+    }
+
+    public function revokeQr(AttendancePoint $point): void
+    {
+        $this->revokeCredential($point, 'qr');
     }
 
     public function resolveNfcToken(string $token): ?AttendancePoint
@@ -164,9 +184,10 @@ class AttendancePointTokenService
         $point = AttendancePoint::query()->with('site')
             ->when($validOnly, fn ($query) => $query
                 ->active()
+                ->whereNull('revoked_at')
                 ->whereHas('site', fn ($site) => $site->active())
-                ->when($column === 'nfc_token_hash', fn ($credential) => $credential->where('nfc_enabled', true))
-                ->when($column === 'qr_token_hash', fn ($credential) => $credential->where('qr_enabled', true)))
+                ->when($column === 'nfc_token_hash', fn ($credential) => $credential->where('nfc_enabled', true)->whereNull('nfc_revoked_at'))
+                ->when($column === 'qr_token_hash', fn ($credential) => $credential->where('qr_enabled', true)->whereNull('qr_revoked_at')))
             ->where($column, $expected)
             ->first();
 
@@ -182,5 +203,65 @@ class AttendancePointTokenService
         }
 
         return $code;
+    }
+
+    private function storeCredential(AttendancePoint $point, string $type, bool $enable = true): string
+    {
+        return DB::connection('tenant')->transaction(function () use ($point, $type, $enable): string {
+            $point = AttendancePoint::query()->lockForUpdate()->findOrFail($point->getKey());
+            $action = filled($point->{$type.'_token_hash'}) ? 'regenerated' : 'generated';
+            $token = $this->{'generate'.ucfirst($type).'Token'}();
+
+            $point->update([
+                $type.'_token_hash' => $this->hashToken($token),
+                $type.'_token_prefix' => substr($token, 0, 8),
+                $type.'_token_encrypted' => $token,
+                $type.'_generated_at' => now(),
+                $type.'_revoked_at' => null,
+                $type.'_enabled' => $enable ? true : $point->{$type.'_enabled'},
+            ]);
+
+            $this->recordEvent($point, $type, $action);
+
+            return $token;
+        });
+    }
+
+    private function storedPayload(AttendancePoint $point, string $type): ?string
+    {
+        try {
+            $token = $point->{$type.'_token_encrypted'};
+        } catch (DecryptException) {
+            return null;
+        }
+
+        if (! is_string($token) || ! filled($token) || ! hash_equals((string) $point->{$type.'_token_hash'}, $this->hashToken($token))) {
+            return null;
+        }
+
+        return 'GI1:'.($type === 'nfc' ? 'N' : 'Q').':'.$token;
+    }
+
+    private function revokeCredential(AttendancePoint $point, string $type): void
+    {
+        DB::connection('tenant')->transaction(function () use ($point, $type): void {
+            $point = AttendancePoint::query()->lockForUpdate()->findOrFail($point->getKey());
+            $point->update([
+                $type.'_enabled' => false,
+                $type.'_revoked_at' => $point->{$type.'_revoked_at'} ?? now(),
+            ]);
+            $this->recordEvent($point, $type, 'revoked');
+        });
+    }
+
+    private function recordEvent(AttendancePoint $point, string $type, string $action): void
+    {
+        AttendanceCredentialEvent::query()->create([
+            'attendance_point_id' => $point->getKey(),
+            'tenant_user_id' => Auth::guard('tenant_web')->id(),
+            'credential_type' => $type,
+            'action' => $action,
+            'occurred_at' => now(),
+        ]);
     }
 }

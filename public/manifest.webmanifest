@@ -1,1 +1,17 @@
-{"name":"Gestione Interventi Operatore","short_name":"Interventi","description":"Web app operatore Modo Service","start_url":"/t/modo-service-demo/operatore","scope":"/","display":"standalone","background_color":"#f3f7f6","theme_color":"#0f766e","icons":[{"src":"/favicon.ico","sizes":"48x48","type":"image/x-icon"}]}
+{
+    "name": "Gestione Interventi",
+    "short_name": "Interventi",
+    "description": "App operatore per interventi, timbrature e operatività sul campo.",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait-primary",
+    "background_color": "#F8FAFC",
+    "theme_color": "#2563EB",
+    "icons": [
+        {"src": "/images/brand/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/images/brand/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/images/brand/pwa-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+        {"src": "/images/brand/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    ]
+}

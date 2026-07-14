@@ -123,6 +123,16 @@ class AttendanceFlowTest extends TestCase
         Carbon::setTestNow('2026-07-12 11:00:00');
         $end = app(AttendanceService::class)->end($intervention->refresh(), $operator, 'nfc', $point, 43.8430, 10.5079, 10, str_repeat('d', 64), $request);
         $this->assertSame('end', $end->type);
+        $this->assertSame($record->id, $end->paired_record_id);
+        $this->assertSame('2026-07-12 10:00:00', $end->started_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-07-12 11:00:00', $end->ended_at->format('Y-m-d H:i:s'));
+        $this->assertSame(3600, $end->duration_seconds);
+        $this->assertSame(60.0, $end->duration_minutes);
+        $this->assertSame('completed', $intervention->refresh()->status->value);
+        $this->assertSame(3600, $intervention->total_work_seconds);
+        $this->assertSame(3600, $intervention->total_operator_seconds);
+        $this->assertSame('2026-07-12 10:00:00', $intervention->first_started_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-07-12 11:00:00', $intervention->last_ended_at->format('Y-m-d H:i:s'));
         $this->assertSame(2, AttendanceRecord::count());
     }
 
@@ -207,17 +217,16 @@ class AttendanceFlowTest extends TestCase
     public function test_printable_label_requires_tenant_admin(): void
     {
         [$tenant, $site, , $user] = $this->data('label');
-        ['point' => $point, 'qr_token' => $token] = app(AttendancePointTokenService::class)->createForSite($site);
+        ['point' => $point] = app(AttendancePointTokenService::class)->createForSite($site);
         app(TenantManager::class)->forget();
         $url = "/t/{$tenant->slug}/admin/attendance-points/{$point->id}/label";
-        $this->actingAs($user, 'tenant_web')->withSession(["attendance_plain_qr.{$point->id}" => $token])->get($url)->assertForbidden();
+        $this->actingAs($user, 'tenant_web')->get($url)->assertForbidden();
         app(TenantManager::class)->initialize($tenant);
         $user->update(['is_admin' => true]);
         $admin = $user->refresh();
         app(TenantManager::class)->forget();
         auth()->forgetGuards();
         $this->actingAs($admin, 'tenant_web')
-            ->withSession(["attendance_plain_qr.{$point->id}" => $token])
             ->get($url)
             ->assertOk()
             ->assertSeeInOrder(['Gestione Interventi', 'Sede', 'Via Test'])

@@ -28,6 +28,8 @@ class AttendancePointsRelationManager extends RelationManager
             TextColumn::make('active')->label('Stato')->badge()->formatStateUsing(fn (bool $state): string => $state ? 'Attivo' : 'Inattivo')->color(fn (bool $state): string => $state ? 'success' : 'danger'),
             IconColumn::make('nfc_enabled')->label('NFC')->boolean(),
             IconColumn::make('qr_enabled')->label('QR')->boolean(),
+            TextColumn::make('nfc_credential_status')->label('Credenziale NFC')->state(fn (AttendancePoint $record): string => $record->credentialStatus('nfc'))->badge()->formatStateUsing(fn (string $state): string => $this->credentialStatusLabel($state))->color(fn (string $state): string => $this->credentialStatusColor($state)),
+            TextColumn::make('qr_credential_status')->label('Credenziale QR')->state(fn (AttendancePoint $record): string => $record->credentialStatus('qr'))->badge()->formatStateUsing(fn (string $state): string => $this->credentialStatusLabel($state))->color(fn (string $state): string => $this->credentialStatusColor($state)),
             TextColumn::make('nfc_last_used_at')->label('Ultima NFC')->dateTime('d/m/Y H:i'),
             TextColumn::make('qr_last_used_at')->label('Ultima QR')->dateTime('d/m/Y H:i'),
             TextColumn::make('scans_count')->counts('scans')->label('Scansioni'),
@@ -39,10 +41,10 @@ class AttendancePointsRelationManager extends RelationManager
                 $this->notifyPayloads($result['point'], $result['nfc_payload'], $result['qr_payload']);
             })])
             ->recordActions([
-                Action::make('nfc')->label('Rigenera NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => $this->notifyPayloads($record, app(AttendancePointTokenService::class)->regenerateNfcPayload($record), null)),
-                Action::make('qr')->label('Rigenera QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => $this->notifyPayloads($record, null, app(AttendancePointTokenService::class)->regenerateQrPayload($record))),
-                Action::make('disable_nfc')->label('Disattiva NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['nfc_enabled' => false])),
-                Action::make('disable_qr')->label('Disattiva QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => $record->update(['qr_enabled' => false])),
+                Action::make('nfc')->label('Rigenera NFC')->requiresConfirmation()->modalDescription('Il codice precedente smetterà immediatamente di funzionare.')->action(fn (AttendancePoint $record) => $this->notifyPayloads($record, app(AttendancePointTokenService::class)->regenerateNfcPayload($record), null)),
+                Action::make('qr')->label('Rigenera QR')->requiresConfirmation()->modalDescription('Il codice precedente smetterà immediatamente di funzionare.')->action(fn (AttendancePoint $record) => $this->notifyPayloads($record, null, app(AttendancePointTokenService::class)->regenerateQrPayload($record))),
+                Action::make('disable_nfc')->label('Disattiva NFC')->requiresConfirmation()->action(fn (AttendancePoint $record) => app(AttendancePointTokenService::class)->revokeNfc($record)),
+                Action::make('disable_qr')->label('Disattiva QR')->requiresConfirmation()->action(fn (AttendancePoint $record) => app(AttendancePointTokenService::class)->revokeQr($record)),
                 Action::make('deactivate')->label('Disattiva')->color('warning')->visible(fn (AttendancePoint $record): bool => $record->active)->requiresConfirmation()->action(function (AttendancePoint $record): void {
                     app(AttendancePointLifecycleService::class)->deactivate($record);
                     Notification::make()->title('Punto disattivato')->warning()->send();
@@ -60,15 +62,31 @@ class AttendancePointsRelationManager extends RelationManager
                 }),
                 Action::make('show_qr')->label('Visualizza QR')->url(fn (AttendancePoint $record): string => route('attendance-point.qr', ['point' => $record]))->openUrlInNewTab(),
                 Action::make('png')->label('PNG')->url(fn (AttendancePoint $record): string => route('attendance-point.qr.png', ['point' => $record])),
-                Action::make('label')->label('Targhetta')->url(fn (AttendancePoint $record): string => route('attendance-point.label', ['point' => $record]))->openUrlInNewTab(),
+                Action::make('label')->label('Stampa etichetta')->url(fn (AttendancePoint $record): string => route('attendance-point.label', ['point' => $record]))->openUrlInNewTab(),
             ]);
     }
 
     private function notifyPayloads(AttendancePoint $point, ?string $nfc, ?string $qr): void
     {
-        if ($qr) {
-            session()->put("attendance_plain_qr.{$point->id}", app(AttendancePointTokenService::class)->parsePayload($qr)['code']);
-        }
-        Notification::make()->title('Payload visibili una sola volta')->body(collect([$nfc ? 'NFC: '.$nfc : null, $qr ? 'QR: '.$qr : null])->filter()->implode("\n"))->persistent()->success()->send();
+        Notification::make()->title('Credenziali generate e salvate in forma cifrata')->body(collect([$nfc ? 'NFC: '.$nfc : null, $qr ? 'QR: '.$qr : null])->filter()->implode("\n"))->persistent()->success()->send();
+    }
+
+    private function credentialStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'available' => 'Disponibile',
+            'regenerate' => 'Da rigenerare',
+            'revoked' => 'Revocata',
+            'inactive' => 'Punto inattivo',
+        };
+    }
+
+    private function credentialStatusColor(string $status): string
+    {
+        return match ($status) {
+            'available' => 'success',
+            'regenerate' => 'warning',
+            'revoked', 'inactive' => 'danger',
+        };
     }
 }

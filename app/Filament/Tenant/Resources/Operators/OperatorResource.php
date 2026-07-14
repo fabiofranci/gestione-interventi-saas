@@ -5,6 +5,7 @@ namespace App\Filament\Tenant\Resources\Operators;
 use App\Filament\Tenant\Resources\Operators\Pages\CreateOperator;
 use App\Filament\Tenant\Resources\Operators\Pages\EditOperator;
 use App\Filament\Tenant\Resources\Operators\Pages\ListOperators;
+use App\Filament\Tenant\Resources\Operators\RelationManagers\AttachmentsRelationManager;
 use App\Filament\Tenant\Resources\Operators\RelationManagers\DevicesRelationManager;
 use App\Filament\Tenant\Resources\Operators\RelationManagers\InterventionsRelationManager;
 use App\Models\Operator;
@@ -107,6 +108,7 @@ class OperatorResource extends Resource
         return [
             InterventionsRelationManager::class,
             DevicesRelationManager::class,
+            AttachmentsRelationManager::class,
         ];
     }
 

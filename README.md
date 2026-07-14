@@ -32,6 +32,7 @@ L'inizializzazione tenant deve precedere sessione, autenticazione `tenant_web`, 
 - Pannello tenant: `/t/{tenant}/admin`
 - Login operatore: `/t/{tenant}/operatore/login`
 - PWA operatore: `/t/{tenant}/operatore`
+- Manifest PWA tenant-aware: `/t/{tenant}/manifest.webmanifest`
 
 Nel pannello tenant le sezioni operative sono presentate con etichette rivolte al cliente: **Utenti e accessi**, **Punti di timbratura**, **Scansioni NFC/QR** e **Timbrature**.
 
@@ -40,11 +41,15 @@ Nel pannello tenant le sezioni operative sono presentate con etichette rivolte a
 - autenticazione centrale, tenant e operatore;
 - anagrafiche, cantieri, operatori e utenti di accesso;
 - interventi multi-operatore con caposquadra e calendario;
+- interventi ricorrenti settimanali con squadra predefinita, anteprima, generazione idempotente ed eccezioni per singola occorrenza;
 - geocodifica Nominatim/OpenStreetMap e mappa Leaflet con asset locali;
-- credenziali NFC e QR indipendenti nel formato versionato `GI1`;
+- allegati privati tenant-aware per cantieri e operatori, informazioni operative, scadenze e audit;
+- identità visiva PWA basata su asset locali Gestione Interventi, manifest tenant-aware, icone normali/maskable e shell offline versionata;
+- credenziali NFC e QR indipendenti nel formato versionato `GI1`, validate tramite hash e ristampabili dal ciphertext Laravel protetto da `APP_KEY`;
 - QR locali SVG/PNG e targhetta A5 con cantiere, indirizzo, punto, QR e NFC;
 - PWA con lettura NFC, scanner QR interno e fallback manuale;
 - timbratura libera, GPS e anomalie strutturate;
+- consuntivo persistito con pairing start/end, durata cronologica e ore uomo distinte;
 - dataset offline limitato agli interventi assegnati;
 - autorizzazione offline giornaliera, coda IndexedDB e sincronizzazione batch idempotente;
 - validazione server, ricalcolo GPS, audit e gestione esplicita dei conflitti.
@@ -78,6 +83,7 @@ tenant:seed-demo
 tenant:make-user
 tenant:create-attendance-point
 tenant:regenerate-attendance-credential
+tenant:generate-recurring-interventions
 ```
 
 ## Verifiche manuali
@@ -85,5 +91,7 @@ tenant:regenerate-attendance-credential
 - [Punti di timbratura, targhetta, PWA e timbratura libera](docs/attendance-points-and-free-attendance-manual-test.md)
 - [Coordinate e mappa cantiere](docs/site-coordinate-manual-test.md)
 - [Calendario interventi](docs/intervention-calendar-manual-test.md)
+- [Timbrature e consuntivo intervento](docs/intervention-actuals-manual-test.md)
+- [Allegati tenant e informazioni operative](docs/tenant-attachments-manual-test.md)
 
 `AGENTS.md` è la specifica operativa completa e deve essere aggiornato insieme al codice quando cambiano architettura, flussi o stato della demo.

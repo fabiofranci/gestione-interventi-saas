@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendancePointCredentialController;
 use App\Http\Controllers\FreeAttendanceController;
@@ -17,6 +18,28 @@ Route::get('/', function () {
 });
 
 Route::prefix('t/{tenant}')->middleware(['tenant', 'tenant.session'])->group(function (): void {
+    Route::get('manifest.webmanifest', function (string $tenant) {
+        return response()->json([
+            'name' => 'Gestione Interventi',
+            'short_name' => 'Interventi',
+            'description' => 'App operatore per interventi, timbrature e operatività sul campo.',
+            'start_url' => "/t/{$tenant}/operatore",
+            'scope' => "/t/{$tenant}/",
+            'display' => 'standalone',
+            'orientation' => 'portrait-primary',
+            'background_color' => '#F8FAFC',
+            'theme_color' => '#2563EB',
+            'icons' => [
+                ['src' => '/images/brand/pwa-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => '/images/brand/pwa-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => '/images/brand/pwa-maskable-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'maskable'],
+                ['src' => '/images/brand/pwa-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+            ],
+        ], 200, [
+            'Content-Type' => 'application/manifest+json',
+            'Cache-Control' => 'private, no-cache',
+        ]);
+    })->name('operator.manifest');
     Route::get('operatore/login', [OperatorAuthController::class, 'create'])->name('operator.login');
     Route::post('operatore/login', [OperatorAuthController::class, 'store'])->middleware('throttle:10,1')->name('operator.login.store');
     Route::get('timbra/{type}/{token}', [AttendanceController::class, 'showCredential'])->where('type', 'nfc|qr')->middleware('throttle:60,1')->name('attendance.credential.show');
@@ -35,6 +58,8 @@ Route::prefix('t/{tenant}')->middleware(['tenant', 'tenant.session'])->group(fun
         Route::get('admin/attendance-points/{point}/qr.svg', [AttendancePointCredentialController::class, 'qr'])->name('attendance-point.qr');
         Route::get('admin/attendance-points/{point}/qr.png', [AttendancePointCredentialController::class, 'png'])->name('attendance-point.qr.png');
         Route::get('admin/attendance-points/{point}/label', [AttendancePointCredentialController::class, 'label'])->name('attendance-point.label');
+        Route::get('admin/attachments/{attachment}/download', [AttachmentController::class, 'download'])->middleware('throttle:60,1')->name('attachments.download');
+        Route::get('admin/attachments/{attachment}/preview', [AttachmentController::class, 'preview'])->middleware('throttle:60,1')->name('attachments.preview');
         Route::post('admin/sites/{site}/geocoding/search', [SiteGeocodingController::class, 'search'])->middleware('throttle:10,1')->name('sites.geocoding.search');
         Route::post('admin/sites/{site}/geocoding/reverse', [SiteGeocodingController::class, 'reverse'])->middleware('throttle:10,1')->name('sites.geocoding.reverse');
         Route::post('admin/sites/{site}/coordinates', [SiteGeocodingController::class, 'update'])->middleware('throttle:20,1')->name('sites.coordinates.update');

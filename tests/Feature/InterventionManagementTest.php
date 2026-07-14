@@ -141,6 +141,10 @@ class InterventionManagementTest extends TestCase
         app(TenantManager::class)->forget();
         $this->actingAs($admin, 'tenant_web');
         $this->get("/t/{$tenant->slug}/admin/interventions")->assertOk();
+        app(TenantManager::class)->initialize($tenant);
+        $intervention = $this->createIntervention(Site::query()->firstOrFail(), Operator::query()->firstOrFail());
+        app(TenantManager::class)->forget();
+        $this->get("/t/{$tenant->slug}/admin/interventions/{$intervention->public_id}/edit")->assertOk()->assertSee('Consuntivo')->assertSee('Durata cronologica')->assertSee('Ore uomo')->assertSee('Operatori previsti')->assertSee('Presenze aperte');
         $this->get("/t/{$tenant->slug}/admin/calendario")->assertOk();
         $this->get("/t/{$tenant->slug}/admin")->assertOk();
     }

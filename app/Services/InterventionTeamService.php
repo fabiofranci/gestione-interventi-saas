@@ -13,9 +13,9 @@ class InterventionTeamService
 {
     private const ROLES = ['leader', 'member', 'support'];
 
-    public function syncTeam(Intervention $intervention, ?Operator $leader, array $members): Intervention
+    public function syncTeam(Intervention $intervention, ?Operator $leader, array $members, bool $markRecurrenceException = true): Intervention
     {
-        return DB::connection('tenant')->transaction(function () use ($intervention, $leader, $members): Intervention {
+        return DB::connection('tenant')->transaction(function () use ($intervention, $leader, $members, $markRecurrenceException): Intervention {
             $intervention = Intervention::query()->lockForUpdate()->findOrFail($intervention->id);
             $this->ensureMutable($intervention);
             $normalized = collect($members)->mapWithKeys(function ($value, $key): array {
@@ -38,8 +38,15 @@ class InterventionTeamService
             if ($activeIds->count() !== $normalized->count()) {
                 throw ValidationException::withMessages(['team' => 'Sono assegnabili soltanto operatori attivi.']);
             }
+            $current = $intervention->teamOperators()->get()->mapWithKeys(fn (Operator $operator): array => [$operator->id => ['role' => $operator->pivot->role, 'is_leader' => (bool) $operator->pivot->is_leader]])->sortKeys()->all();
+            $target = $normalized->map(fn (array $item): array => ['role' => $item['role'], 'is_leader' => $item['is_leader']])->sortKeys()->all();
+            $teamChanged = $current !== $target || $intervention->operator_id !== $leader?->id;
             $intervention->teamOperators()->sync($normalized->all());
-            $intervention->update(['operator_id' => $leader?->id]);
+            $intervention->update([
+                'operator_id' => $leader?->id,
+                'is_recurrence_exception' => $intervention->recurring_series_id && $markRecurrenceException && $teamChanged ? true : $intervention->is_recurrence_exception,
+                'recurrence_exception_reason' => $intervention->recurring_series_id && $markRecurrenceException && $teamChanged ? ($intervention->recurrence_exception_reason ?: 'Modifica squadra') : $intervention->recurrence_exception_reason,
+            ]);
 
             return $intervention->refresh()->load('teamOperators');
         });

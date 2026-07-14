@@ -13,7 +13,7 @@ class CreateAttendancePoint extends Command
 {
     protected $signature = 'tenant:create-attendance-point {tenant : Slug tenant} {site : ID del cantiere} {--name=}';
 
-    protected $description = 'Crea un punto di timbratura e mostra il token pubblico una sola volta';
+    protected $description = 'Crea un punto di timbratura con credenziali cifrate ristampabili';
 
     public function handle(TenantManager $manager, AttendancePointTokenService $tokens): int
     {
@@ -38,7 +38,7 @@ class CreateAttendancePoint extends Command
             $nfcUrl = url("/t/{$tenant->slug}/timbra/nfc/{$nfc}");
             $qrUrl = url("/t/{$tenant->slug}/timbra/qr/{$qr}");
             $label = url("/t/{$tenant->slug}/admin/attendance-points/{$point->id}/label");
-            $this->warn('Conserva ora le credenziali: non saranno più recuperabili.');
+            $this->info('Le credenziali sono salvate cifrate e restano ristampabili dagli amministratori tenant autorizzati.');
             $this->table(['Punto', 'Payload NFC', 'Byte', 'Payload QR', 'Byte', 'URL legacy NFC', 'URL legacy QR', 'Targhetta admin'], [[$point->name, $nfcPayload, strlen($nfcPayload), $qrPayload, strlen($qrPayload), $nfcUrl, $qrUrl, $label]]);
 
             return self::SUCCESS;

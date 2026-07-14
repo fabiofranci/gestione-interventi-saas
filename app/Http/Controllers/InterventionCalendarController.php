@@ -33,7 +33,7 @@ class InterventionCalendarController extends Controller
         $baseQuery = fn (): Builder => Intervention::query()
             ->where('scheduled_start', '<', $end)
             ->where('scheduled_end', '>', $start)
-            ->with(['site.client', 'leaderOperator:id,name', 'teamOperators:id,name']);
+            ->with(['site.client', 'leaderOperator:id,name', 'teamOperators:id,name', 'recurringSeries:id,public_id,title,frequency,interval']);
 
         $allInRange = $baseQuery()->get();
         $events = $baseQuery()
@@ -85,6 +85,8 @@ class InterventionCalendarController extends Controller
             $intervention->update([
                 'scheduled_start' => $start,
                 'scheduled_end' => $end,
+                'is_recurrence_exception' => $intervention->recurring_series_id ? true : $intervention->is_recurrence_exception,
+                'recurrence_exception_reason' => $intervention->recurring_series_id ? ($intervention->recurrence_exception_reason ?: 'Cambio orario') : null,
                 'updated_by' => $request->user('tenant_web')->id,
             ]);
 
@@ -143,7 +145,7 @@ class InterventionCalendarController extends Controller
             'backgroundColor' => $colors['background'],
             'borderColor' => $overlap ? '#dc2626' : $colors['border'],
             'textColor' => $colors['text'],
-            'classNames' => array_values(array_filter(['gi-calendar-event', 'status-'.$status->value, $overlap ? 'has-overlap' : null])),
+            'classNames' => array_values(array_filter(['gi-calendar-event', 'status-'.$status->value, $overlap ? 'has-overlap' : null, $intervention->recurring_series_id ? 'is-recurring' : null, $intervention->is_recurrence_exception ? 'is-recurrence-exception' : null])),
             'editable' => $editable,
             'extendedProps' => [
                 'public_id' => $intervention->public_id,
@@ -159,6 +161,12 @@ class InterventionCalendarController extends Controller
                 'overlap_warning' => $overlap,
                 'editable' => $editable,
                 'can_reschedule' => $editable,
+                'recurring_series_public_id' => $intervention->recurringSeries?->public_id,
+                'recurring_series_title' => $intervention->recurringSeries?->title,
+                'recurrence_frequency' => $intervention->recurringSeries ? ($intervention->recurringSeries->interval === 1 ? 'Ogni settimana' : "Ogni {$intervention->recurringSeries->interval} settimane") : null,
+                'is_recurring' => (bool) $intervention->recurring_series_id,
+                'is_recurrence_exception' => $intervention->is_recurrence_exception,
+                'recurrence_exception_reason' => $intervention->recurrence_exception_reason,
             ],
         ];
     }

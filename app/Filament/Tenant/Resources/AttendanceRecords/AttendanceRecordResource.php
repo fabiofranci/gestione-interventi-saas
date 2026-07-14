@@ -46,6 +46,9 @@ class AttendanceRecordResource extends Resource
             TextColumn::make('intervention.title')->label('Intervento'),
             TextColumn::make('type')->badge(),
             TextColumn::make('method')->label('Metodo')->badge()->formatStateUsing(fn (AttendanceMethod $state): string => $state->label())->color(fn (AttendanceMethod $state): string => $state->color()),
+            TextColumn::make('started_at')->label('Ingresso associato')->dateTime('d/m/Y H:i:s')->placeholder('—')->toggleable(),
+            TextColumn::make('ended_at')->label('Uscita associata')->dateTime('d/m/Y H:i:s')->placeholder('—')->toggleable(),
+            TextColumn::make('duration_seconds')->label('Durata')->formatStateUsing(fn ($state): string => $state === null ? '—' : sprintf('%02d:%02d:%02d', intdiv((int) $state, 3600), intdiv(((int) $state) % 3600, 60), ((int) $state) % 60)),
             TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                 'valid' => 'success', 'warning' => 'warning', 'rejected' => 'danger', default => 'gray'
             }),

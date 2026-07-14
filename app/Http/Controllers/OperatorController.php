@@ -15,6 +15,7 @@ class OperatorController extends Controller
         $operator = $request->user('tenant_web')->operator;
         abort_unless($operator?->active, 403);
         $interventions = Intervention::query()->with(['site.client', 'teamOperators'])->assignedTo($operator)->whereDate('scheduled_start', today())->orderBy('scheduled_start')->get();
+        $personalActuals = AttendanceRecord::query()->where('operator_id', $operator->id)->whereIn('intervention_id', $interventions->pluck('id'))->where('type', 'end')->whereNotNull('paired_record_id')->latest('ended_at')->latest('id')->get()->unique('intervention_id')->keyBy('intervention_id');
         $freeInterventions = $interventions
             ->filter(fn (Intervention $intervention): bool => $intervention->site->active && in_array($intervention->status, [InterventionStatus::Scheduled, InterventionStatus::InProgress], true))
             ->map(function (Intervention $intervention) use ($operator): array {
@@ -42,7 +43,7 @@ class OperatorController extends Controller
                 ];
             })->values();
 
-        return view('operator.home', compact('operator', 'interventions', 'freeInterventions'));
+        return view('operator.home', compact('operator', 'interventions', 'freeInterventions', 'personalActuals'));
     }
 
     public function show(Request $request, string $tenant, string $intervention): View
@@ -51,6 +52,12 @@ class OperatorController extends Controller
         $intervention = Intervention::query()->with('teamOperators')->where('public_id', $intervention)->firstOrFail();
         abort_unless($operator && ($intervention->isAssignedTo($operator) || ($intervention->operator_id === null && $intervention->teamSize() === 0 && config('attendance.allow_unassigned_interventions'))), 403);
 
-        return view('operator.intervention', ['operator' => $operator, 'intervention' => $intervention->load('site.client')]);
+        $lastActual = AttendanceRecord::query()->where('intervention_id', $intervention->id)->where('operator_id', $operator->id)->where('type', 'end')->whereNotNull('paired_record_id')->latest('ended_at')->latest('id')->first();
+
+        return view('operator.intervention', [
+            'operator' => $operator,
+            'intervention' => $intervention->load(['site.client', 'site.attachments' => fn ($query) => $query->where('is_operational', true)->where('is_confidential', false)->orderBy('title')]),
+            'lastActual' => $lastActual,
+        ]);
     }
 }

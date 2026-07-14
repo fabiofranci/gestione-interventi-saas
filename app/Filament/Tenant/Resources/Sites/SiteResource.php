@@ -5,6 +5,7 @@ namespace App\Filament\Tenant\Resources\Sites;
 use App\Filament\Tenant\Resources\Sites\Pages\CreateSite;
 use App\Filament\Tenant\Resources\Sites\Pages\EditSite;
 use App\Filament\Tenant\Resources\Sites\Pages\ListSites;
+use App\Filament\Tenant\Resources\Sites\RelationManagers\AttachmentsRelationManager;
 use App\Filament\Tenant\Resources\Sites\RelationManagers\AttendancePointsRelationManager;
 use App\Filament\Tenant\Resources\Sites\RelationManagers\InterventionsRelationManager;
 use App\Models\Site;
@@ -85,8 +86,17 @@ class SiteResource extends Resource
                     Toggle::make('allow_nfc')->label('Consenti NFC')->default(true),
                     Toggle::make('allow_qr')->label('Consenti QR')->default(true),
                 ])->columns(2),
-                Section::make('Note')->schema([
+                Section::make('Informazioni operative')->schema([
+                    Textarea::make('operational_notes')->label('Note operative'),
                     Textarea::make('access_instructions')->label('Istruzioni di accesso'),
+                    TextInput::make('access_contact_name')->label('Referente accesso'),
+                    TextInput::make('access_contact_phone')->label('Telefono accesso')->tel(),
+                    Textarea::make('opening_hours')->label('Orari di accesso'),
+                    Toggle::make('keys_required')->label('Chiavi richieste')->live(),
+                    Textarea::make('keys_instructions')->label('Istruzioni chiavi')->visible(fn (Get $get): bool => (bool) $get('keys_required')),
+                    Textarea::make('hazards_notes')->label('Rischi e avvertenze'),
+                ])->columns(2),
+                Section::make('Note')->schema([
                     Textarea::make('notes')->label('Note'),
                     Toggle::make('active')->label('Attivo')->default(true),
                 ]),
@@ -133,6 +143,7 @@ class SiteResource extends Resource
         return [
             InterventionsRelationManager::class,
             AttendancePointsRelationManager::class,
+            AttachmentsRelationManager::class,
         ];
     }
 

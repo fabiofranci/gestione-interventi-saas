@@ -90,7 +90,11 @@ class AttendanceController extends Controller
             return back()->withErrors(['attendance' => $exception->getMessage()])->withInput();
         }
 
-        return back()->with('success', $record->type === 'start' ? 'Intervento iniziato.' : 'Intervento terminato.');
+        $message = $record->type === 'start'
+            ? 'Intervento iniziato.'
+            : 'Intervento terminato. Durata personale: '.gmdate('H:i:s', $record->duration_seconds ?? 0).'.';
+
+        return back()->with('success', $message);
     }
 
     private function scan(Request $request, AttendancePoint $point, string $type, bool $enabled, array $metadata = []): AttendanceScan

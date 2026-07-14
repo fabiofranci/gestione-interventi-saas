@@ -86,7 +86,7 @@ class InterventionTeamTest extends TestCase
         $offline->assertJsonCount(1, 'interventions')->assertJsonPath('interventions.0.current_operator_role', 'member')->assertJsonPath('interventions.0.team_size', 2)->assertJsonPath('interventions.0.leader_name', $data['leader']->name)->assertJsonCount(2, 'interventions.0.team_members');
     }
 
-    public function test_online_and_offline_attendance_are_personal_and_first_end_does_not_complete_team_intervention(): void
+    public function test_team_intervention_completes_only_after_every_assigned_operator_has_ended(): void
     {
         $data = $this->data('team-attendance');
         app(InterventionTeamService::class)->syncTeam($data['intervention'], $data['leader'], [$data['member']->id => ['role' => 'member']]);
@@ -108,7 +108,66 @@ class InterventionTeamTest extends TestCase
         $event = ['client_event_uuid' => (string) Str::uuid(), 'intervention_public_id' => $data['intervention']->public_id, 'site_public_id' => $data['site']->public_id, 'attendance_point_public_id' => $data['point']->public_id, 'credential_type' => 'nfc', 'credential_hash' => $data['point']->nfc_token_hash, 'type' => 'end', 'client_recorded_at' => '2026-07-12T10:01:00+00:00', 'client_timezone' => 'UTC', 'client_utc_offset_minutes' => 0, 'latitude' => 43.843, 'longitude' => 10.5079, 'accuracy' => 10, 'local_sequence' => 1, 'last_server_time' => '2026-07-12T10:00:00+00:00', 'last_sync_at' => '2026-07-12T10:00:00+00:00'];
         $this->postJson("/t/{$data['tenant']->slug}/operatore/offline-attendance/sync", ['offline_authorization' => $offline['authorization']['token'], 'device_public_id' => $offline['profile']['device_public_id'], 'events' => [$event]])->assertOk()->assertJsonPath('results.0.status', 'synced');
         app(TenantManager::class)->initialize($data['tenant']);
+        $this->assertSame('completed', $data['intervention']->refresh()->status->value);
+        $this->assertNotNull($data['intervention']->actual_end);
+        $this->assertSame(60, $data['intervention']->total_work_seconds);
+        $this->assertSame(60, $data['intervention']->total_operator_seconds);
+        $this->assertSame(2, $data['intervention']->operators_started_count);
+        $this->assertSame(2, $data['intervention']->operators_completed_count);
+        $this->assertSame(0, $data['intervention']->open_attendances_count);
+    }
+
+    public function test_assigned_operator_who_never_started_does_not_block_completion(): void
+    {
+        $data = $this->data('team-never-started');
+        app(InterventionTeamService::class)->syncTeam($data['intervention'], $data['leader'], [$data['member']->id => ['role' => 'member']]);
+        $request = Request::create('/');
+        $request->setUserResolver(fn () => $data['leader_user']);
+        Carbon::setTestNow('2026-07-12 08:00:00');
+        app(AttendanceService::class)->start($data['intervention'], $data['leader'], 'qr', $data['point'], 43.843, 10.5079, 10, null, $request);
+        Carbon::setTestNow('2026-07-12 10:00:00');
+        $end = app(AttendanceService::class)->end($data['intervention']->refresh(), $data['leader'], 'qr', $data['point'], 43.843, 10.5079, 10, null, $request);
+
+        $intervention = $data['intervention']->refresh();
+        $this->assertSame('completed', $intervention->status->value);
+        $this->assertSame(7200, $end->duration_seconds);
+        $this->assertSame(1, $intervention->operators_started_count);
+        $this->assertSame(1, $intervention->operators_completed_count);
+        $this->assertSame(2, $intervention->teamSize());
+    }
+
+    public function test_overlapping_attendances_distinguish_chronological_duration_and_operator_hours(): void
+    {
+        $data = $this->data('team-overlapping-actuals');
+        app(InterventionTeamService::class)->syncTeam($data['intervention'], $data['leader'], [$data['member']->id => ['role' => 'member']]);
+        $request = Request::create('/');
+
+        Carbon::setTestNow('2026-07-12 08:00:00');
+        $request->setUserResolver(fn () => $data['leader_user']);
+        app(AttendanceService::class)->start($data['intervention'], $data['leader'], 'nfc', $data['point'], 43.843, 10.5079, 10, null, $request);
+
+        Carbon::setTestNow('2026-07-12 08:30:00');
+        $request->setUserResolver(fn () => $data['member_user']);
+        app(AttendanceService::class)->start($data['intervention']->refresh(), $data['member'], 'qr', $data['point'], 43.843, 10.5079, 10, null, $request);
+
+        Carbon::setTestNow('2026-07-12 10:00:00');
+        $request->setUserResolver(fn () => $data['leader_user']);
+        $leaderEnd = app(AttendanceService::class)->end($data['intervention']->refresh(), $data['leader'], 'nfc', $data['point'], 43.843, 10.5079, 10, null, $request);
         $this->assertSame('in_progress', $data['intervention']->refresh()->status->value);
+        $this->assertSame(1, $data['intervention']->open_attendances_count);
+        $this->assertSame('2026-07-12 10:00:00', $data['intervention']->last_ended_at->format('Y-m-d H:i:s'));
+        $this->assertNull($data['intervention']->actual_end);
+
+        $request->setUserResolver(fn () => $data['member_user']);
+        $memberEnd = app(AttendanceService::class)->end($data['intervention']->refresh(), $data['member'], 'qr', $data['point'], 43.843, 10.5079, 10, null, $request);
+        $intervention = $data['intervention']->refresh();
+
+        $this->assertSame(7200, $leaderEnd->duration_seconds);
+        $this->assertSame(5400, $memberEnd->duration_seconds);
+        $this->assertSame(7200, $intervention->total_work_seconds);
+        $this->assertSame(12600, $intervention->total_operator_seconds);
+        $this->assertSame('completed', $intervention->status->value);
+        $this->assertSame(0, $intervention->open_attendances_count);
     }
 
     private function data(string $slug): array

@@ -54,9 +54,20 @@ class OfflineAttendanceSyncTest extends TestCase
         $response->assertJsonPath('results.0.client_event_uuid', $start['client_event_uuid'])->assertJsonPath('results.0.status', 'synced')->assertJsonPath('results.1.status', 'synced');
         app(TenantManager::class)->initialize($context['tenant']);
         $this->assertSame(2, AttendanceRecord::count());
-        $this->assertSame('in_progress', $context['intervention']->refresh()->status->value);
+        $this->assertSame('completed', $context['intervention']->refresh()->status->value);
+        $this->assertNotNull($context['intervention']->actual_end);
+        $this->assertSame('2026-07-12 11:00:00', $context['intervention']->actual_end->format('Y-m-d H:i:s'));
+        $this->assertSame(3600, $context['intervention']->total_work_seconds);
+        $this->assertSame(3600, $context['intervention']->total_operator_seconds);
+        $this->assertSame(3600, AttendanceRecord::query()->where('type', 'end')->value('duration_seconds'));
         $this->assertSame('2026-07-12 10:00:00', AttendanceRecord::query()->oldest('recorded_at')->first()->recorded_at->format('Y-m-d H:i:s'));
         $this->assertTrue(AttendanceRecord::query()->where('origin', 'offline')->whereNotNull('server_received_at')->whereNotNull('public_id')->count() === 2);
+
+        app(TenantManager::class)->forget();
+        $this->sync($context, [$end])->assertOk()->assertJsonPath('results.0.status', 'duplicate')->assertJsonPath('results.0.duration_seconds', 3600);
+        app(TenantManager::class)->initialize($context['tenant']);
+        $this->assertSame(2, AttendanceRecord::count());
+        $this->assertSame(3600, $context['intervention']->refresh()->total_operator_seconds);
     }
 
     public function test_retry_is_idempotent_and_returns_non_incremental_reference(): void
@@ -71,6 +82,20 @@ class OfflineAttendanceSyncTest extends TestCase
         $this->assertSame($first['attendance_record_public_id'], $second['attendance_record_public_id']);
         $this->assertSame(1, AttendanceRecord::count());
         $this->assertDoesNotMatchRegularExpression('/^\d+$/', $first['attendance_record_public_id']);
+    }
+
+    public function test_offline_end_before_start_time_is_rejected_without_duration(): void
+    {
+        $context = $this->context('offline-negative-duration');
+        $start = $this->event($context, 'start', 1, '2026-07-12T10:00:00+00:00');
+        $end = $this->event($context, 'end', 2, '2026-07-12T09:00:00+00:00');
+
+        $this->sync($context, [$start, $end])->assertOk()->assertJsonPath('results.1.status', 'conflict')->assertJsonPath('results.1.conflict_code', 'client_clock_mismatch');
+
+        app(TenantManager::class)->initialize($context['tenant']);
+        $this->assertSame(1, AttendanceRecord::count());
+        $this->assertNull(AttendanceRecord::query()->first()->duration_seconds);
+        $this->assertSame('in_progress', $context['intervention']->refresh()->status->value);
     }
 
     public function test_double_start_end_without_start_and_future_clock_are_conflicts(): void

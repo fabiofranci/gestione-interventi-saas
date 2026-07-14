@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 class OfflineAttendanceSyncService
 {
-    public function __construct(private readonly OfflineAuthorizationService $authorizations, private readonly GeoDistanceService $geo, private readonly AttendanceAnomalyService $anomalies) {}
+    public function __construct(private readonly OfflineAuthorizationService $authorizations, private readonly GeoDistanceService $geo, private readonly AttendanceAnomalyService $anomalies, private readonly InterventionActualsService $actuals) {}
 
     public function sync(string $tenant, Operator $operator, string $devicePublicId, string $authorizationToken, array $events, Request $request): array
     {
@@ -95,6 +95,9 @@ class OfflineAttendanceSyncService
             if ($event['type'] === 'end' && ($last?->type !== 'start' || $intervention->status !== InterventionStatus::InProgress)) {
                 return $this->failure($event, 'conflict', 'end_without_start', 'Nessun avvio valido da terminare.');
             }
+            if ($event['type'] === 'end' && $last?->recorded_at?->gt($clientAt)) {
+                return $this->failure($event, 'conflict', 'client_clock_mismatch', 'La fine della presenza precede l’inizio.');
+            }
             $latitude = isset($event['latitude']) ? (float) $event['latitude'] : null;
             $longitude = isset($event['longitude']) ? (float) $event['longitude'] : null;
             $accuracy = isset($event['accuracy']) ? (float) $event['accuracy'] : null;
@@ -130,11 +133,9 @@ class OfflineAttendanceSyncService
             $syncStatus = count($warnings) > 1 ? 'warning' : 'synced';
             $scan = $free ? null : AttendanceScan::create(['attendance_point_id' => $point->id, 'site_id' => $intervention->site_id, 'operator_id' => $operator->id, 'intervention_id' => $intervention->id, 'credential_type' => $method, 'scanned_at' => $receivedAt, 'authenticated' => true, 'resulted_in_attendance' => true, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'ip_address' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'status' => $syncStatus === 'warning' ? 'warning' : 'attendance_created', 'anomaly_reasons' => $warnings, 'metadata' => ['origin' => 'offline', 'client_event_uuid' => $event['client_event_uuid']]]);
             $record = AttendanceRecord::create(['intervention_id' => $intervention->id, 'operator_id' => $operator->id, 'site_id' => $intervention->site_id, 'attendance_point_id' => $point?->id, 'attendance_scan_id' => $scan?->id, 'type' => $event['type'], 'method' => $method, 'reason' => filled($event['reason'] ?? null) ? trim($event['reason']) : null, 'recorded_at' => $clientAt, 'latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy, 'distance_from_site' => $distance, 'device_token_hash' => $device->device_token_hash, 'user_agent' => mb_substr((string) $request->userAgent(), 0, 1000), 'ip_address' => $request->ip(), 'status' => $syncStatus === 'warning' ? 'warning' : 'valid', 'anomaly_codes' => $warnings, 'anomaly_details' => $anomalyDetails, 'anomaly_reason' => collect($warnings)->map(fn ($code) => $this->anomalies->label($code))->implode(' '), 'metadata' => ['normalized_event' => collect($event)->except(['offline_authorization', '_received_order'])->all(), 'tenant' => $tenant], 'client_event_uuid' => $event['client_event_uuid'], 'origin' => 'offline', 'client_recorded_at' => $clientAt, 'server_received_at' => $receivedAt, 'client_timezone' => $event['client_timezone'], 'client_utc_offset_minutes' => $event['client_utc_offset_minutes'], 'sync_delay_seconds' => $delay, 'sync_status' => $syncStatus, 'offline_authorization_date' => $authorization['date'], 'offline_authorization_expires_at' => CarbonImmutable::createFromTimestamp($authorization['exp']), 'local_sequence' => $event['local_sequence'], 'client_last_server_time' => $event['last_server_time'] ?? null, 'client_last_sync_at' => $event['last_sync_at'] ?? null]);
-            if ($event['type'] === 'start' && $intervention->status === InterventionStatus::Scheduled) {
-                $intervention->update(['status' => InterventionStatus::InProgress, 'actual_start' => $clientAt, 'updated_by' => $request->user('tenant_web')?->id]);
-            }
+            $this->actuals->recordAttendance($record, $request->user('tenant_web'));
 
-            return $this->result($record, $syncStatus, $warnings, $syncStatus === 'warning' ? 'Timbratura sincronizzata con anomalie.' : 'Timbratura sincronizzata.');
+            return $this->result($record->refresh(), $syncStatus, $warnings, $syncStatus === 'warning' ? 'Timbratura sincronizzata con anomalie.' : 'Timbratura sincronizzata.');
         });
     }
 
@@ -145,6 +146,6 @@ class OfflineAttendanceSyncService
 
     private function result(AttendanceRecord $record, string $status, array $warnings, string $message): array
     {
-        return ['client_event_uuid' => $record->client_event_uuid, 'status' => $status, 'attendance_record_public_id' => $record->public_id, 'recorded_at' => $record->recorded_at?->toIso8601String(), 'server_received_at' => $record->server_received_at?->toIso8601String(), 'sync_delay_seconds' => $record->sync_delay_seconds, 'warnings' => $warnings, 'anomaly_codes' => $record->anomaly_codes ?? [], 'conflict_code' => $record->conflict_code, 'message' => $message];
+        return ['client_event_uuid' => $record->client_event_uuid, 'status' => $status, 'attendance_record_public_id' => $record->public_id, 'recorded_at' => $record->recorded_at?->toIso8601String(), 'server_received_at' => $record->server_received_at?->toIso8601String(), 'sync_delay_seconds' => $record->sync_delay_seconds, 'duration_seconds' => $record->duration_seconds, 'warnings' => $warnings, 'anomaly_codes' => $record->anomaly_codes ?? [], 'conflict_code' => $record->conflict_code, 'message' => $message];
     }
 }

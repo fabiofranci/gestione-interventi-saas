@@ -1,3 +1,82 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0f766e"><meta name="csrf-token" content="{{ csrf_token() }}"><link rel="manifest" href="/manifest.webmanifest"><title>@yield('title', 'Gestione Interventi')</title>@vite('resources/js/operator-offline.js')<style>
-:root{font-family:system-ui,sans-serif;color:#16302d;background:#f3f7f6}*{box-sizing:border-box}body{margin:0}.top{background:#0f766e;color:white;padding:18px}.wrap{max-width:680px;margin:auto;padding:16px}.card{background:white;border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 2px 10px #0001}.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px 18px;font-size:17px;font-weight:700;background:#0f766e;color:white;text-align:center;text-decoration:none;cursor:pointer}.btn.alt{background:#334155}.btn.danger{background:#b91c1c}.muted{color:#64748b}.alert{padding:12px;border-radius:10px;background:#fef3c7;margin-bottom:12px}.ok{background:#dcfce7}.field{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:10px;margin:6px 0 14px;font-size:16px}label{font-weight:650}.row{display:flex;gap:10px}.row>*{flex:1}.badge{display:inline-block;padding:5px 9px;border-radius:99px;background:#dbeafe}.status-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#64748b;margin-right:6px}.status-dot.online{background:#16a34a}.scanner{display:none}.scanner.open{display:block}.scanner video{width:100%;border-radius:12px;background:#111;max-height:360px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}h1{margin:0;font-size:22px}h2{font-size:19px}@media(max-width:420px){.row,.actions{display:block}.row>*,.actions>*{margin-bottom:8px}}
-</style>@stack('head')</head><body><header class="top"><h1>@yield('heading','Gestione Interventi')</h1></header><main class="wrap">@if(session('success'))<div class="alert ok">{{ session('success') }}</div>@endif @if($errors->any())<div class="alert">{{ $errors->first() }}</div>@endif @yield('content')</main><script>if('serviceWorker'in navigator)navigator.serviceWorker.register('/service-worker.js');</script>@stack('scripts')</body></html>
+<!doctype html>
+<html lang="it">
+@php
+    $tenantContext = app(\App\Services\TenantManager::class)->current();
+    $tenantName = $tenantContext?->name ?? 'Gestione Interventi';
+    $operatorUser = auth('tenant_web')->user();
+    $operatorProfile = $operatorUser?->operator;
+    $isAuthenticatedOperator = $operatorProfile?->active === true;
+@endphp
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#2563EB">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Interventi">
+    <link rel="manifest" href="{{ $tenantContext ? route('operator.manifest', ['tenant' => $tenantContext->slug]) : '/manifest.webmanifest' }}">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/images/brand/favicon-32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/brand/apple-touch-icon.png">
+    <title>@yield('title', 'Gestione Interventi')</title>
+    @fonts(['instrument-sans'])
+    @vite(['resources/css/operator.css', 'resources/js/operator-offline.js'])
+    @stack('head')
+</head>
+<body class="@yield('bodyClass')">
+@if($isAuthenticatedOperator && ! View::hasSection('hideAppChrome'))
+    <header class="app-header">
+        <div class="app-header__inner">
+            <img class="app-header__logo" src="/images/brand/logo-mark.svg" width="46" height="46" alt="Gestione Interventi">
+            <div class="app-header__identity">
+                <p class="app-header__tenant">{{ $tenantName }}</p>
+                <p class="app-header__operator">{{ $operatorProfile->name }}</p>
+            </div>
+            <span id="header-pending" class="badge badge--pending" hidden aria-live="polite"></span>
+            <span id="connection-pill" class="connection-pill" data-state="online"><span class="status-dot" aria-hidden="true"></span><span id="connection-status">Online</span></span>
+            <details class="header-menu">
+                <summary aria-label="Apri menu"><span aria-hidden="true">☰</span></summary>
+                <div class="header-menu__panel">
+                    <p><strong>{{ $operatorProfile->name }}</strong><br><span class="muted">{{ $tenantName }}</span></p>
+                    <form id="header-logout" method="post" action="{{ route('operator.logout') }}">@csrf<button class="btn ghost" type="submit">Esci dall’app</button></form>
+                </div>
+            </details>
+        </div>
+    </header>
+@endif
+
+<main class="app-main">
+    @if(session('success'))<div class="alert ok" role="status">{{ session('success') }}</div>@endif
+    @if($errors->any() && ! View::hasSection('fieldErrors'))<div class="alert" role="alert">{{ $errors->first() }}</div>@endif
+    @yield('content')
+</main>
+
+@if($isAuthenticatedOperator && ! View::hasSection('hideAppChrome'))
+    <nav class="bottom-nav" aria-label="Navigazione principale">
+        <div class="bottom-nav__inner">
+            <a href="{{ route('operator.home') }}" aria-current="page"><span aria-hidden="true">⌂</span><span>Oggi</span></a>
+            <a href="{{ route('operator.home') }}#active-interventions"><span aria-hidden="true">▣</span><span>Interventi</span></a>
+            <a href="{{ route('operator.home') }}#attendance-actions"><span aria-hidden="true">◎</span><span>Timbratura</span></a>
+            <a href="{{ route('operator.home') }}#offline-queue-card"><span aria-hidden="true">↻</span><span>Coda</span></a>
+        </div>
+    </nav>
+@endif
+
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js');
+const updateGlobalNetworkState = () => {
+    const pill = document.querySelector('#connection-pill');
+    const status = document.querySelector('#connection-status');
+    if (!pill || !status) return;
+    const online = navigator.onLine;
+    pill.dataset.state = online ? 'online' : 'offline';
+    status.textContent = online ? 'Online' : 'Offline';
+};
+addEventListener('online', updateGlobalNetworkState);
+addEventListener('offline', updateGlobalNetworkState);
+updateGlobalNetworkState();
+</script>
+@stack('scripts')
+</body>
+</html>

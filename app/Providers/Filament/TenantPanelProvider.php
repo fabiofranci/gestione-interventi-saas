@@ -10,6 +10,7 @@ use App\Filament\Tenant\Resources\AttendanceScans\AttendanceScanResource;
 use App\Filament\Tenant\Resources\Clients\ClientResource;
 use App\Filament\Tenant\Resources\Interventions\InterventionResource;
 use App\Filament\Tenant\Resources\Operators\OperatorResource;
+use App\Filament\Tenant\Resources\RecurringInterventionSeries\RecurringInterventionSeriesResource;
 use App\Filament\Tenant\Resources\Sites\SiteResource;
 use App\Filament\Tenant\Resources\TenantUsers\TenantUserResource;
 use App\Filament\Tenant\Widgets\InterventionStatsWidget;
@@ -53,6 +54,7 @@ class TenantPanelProvider extends PanelProvider
                 SiteResource::class,
                 OperatorResource::class,
                 InterventionResource::class,
+                RecurringInterventionSeriesResource::class,
                 TenantUserResource::class,
             ])
             ->pages([

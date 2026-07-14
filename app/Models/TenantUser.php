@@ -7,6 +7,7 @@ use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Validation\ValidationException;
@@ -36,6 +37,11 @@ class TenantUser extends Authenticatable implements FilamentUser
     public function operator(): HasOne
     {
         return $this->hasOne(Operator::class, 'tenant_user_id');
+    }
+
+    public function uploadedAttachments(): MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'uploadedBy');
     }
 
     public function canAccessPanel(Panel $panel): bool

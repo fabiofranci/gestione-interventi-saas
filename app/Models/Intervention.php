@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['public_id', 'site_id', 'operator_id', 'title', 'description', 'scheduled_start', 'scheduled_end', 'actual_start', 'actual_end', 'status', 'priority', 'notes', 'completion_notes', 'cancelled_at', 'cancellation_reason', 'created_by', 'updated_by'])]
+#[Fillable(['public_id', 'site_id', 'operator_id', 'title', 'description', 'scheduled_start', 'scheduled_end', 'actual_start', 'actual_end', 'first_started_at', 'last_ended_at', 'status', 'priority', 'notes', 'completion_notes', 'cancelled_at', 'cancellation_reason', 'total_work_seconds', 'total_operator_seconds', 'operators_started_count', 'operators_completed_count', 'open_attendances_count', 'recurring_series_id', 'recurrence_date', 'recurrence_key', 'is_recurrence_exception', 'recurrence_exception_reason', 'recurrence_generated_at', 'created_by', 'updated_by'])]
 class Intervention extends Model
 {
     use BelongsToTenantDatabase, HasPublicId, SoftDeletes;
@@ -66,6 +66,11 @@ class Intervention extends Model
     public function leaderOperator(): BelongsTo
     {
         return $this->belongsTo(Operator::class, 'operator_id');
+    }
+
+    public function recurringSeries(): BelongsTo
+    {
+        return $this->belongsTo(RecurringInterventionSeries::class, 'recurring_series_id');
     }
 
     public function teamOperators(): BelongsToMany
@@ -167,6 +172,16 @@ class Intervention extends Model
             : null;
     }
 
+    public function getTotalWorkMinutesAttribute(): float
+    {
+        return round($this->total_work_seconds / 60, 2);
+    }
+
+    public function getTotalOperatorMinutesAttribute(): float
+    {
+        return round($this->total_operator_seconds / 60, 2);
+    }
+
     public function canStart(): bool
     {
         return $this->status === InterventionStatus::Scheduled;
@@ -184,7 +199,17 @@ class Intervention extends Model
             'scheduled_end' => 'datetime',
             'actual_start' => 'datetime',
             'actual_end' => 'datetime',
+            'first_started_at' => 'datetime',
+            'last_ended_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'total_work_seconds' => 'integer',
+            'total_operator_seconds' => 'integer',
+            'operators_started_count' => 'integer',
+            'operators_completed_count' => 'integer',
+            'open_attendances_count' => 'integer',
+            'recurrence_date' => 'date',
+            'is_recurrence_exception' => 'boolean',
+            'recurrence_generated_at' => 'datetime',
             'status' => InterventionStatus::class,
             'priority' => InterventionPriority::class,
         ];

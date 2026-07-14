@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\AttendanceMethod;
+use App\Enums\InterventionStatus;
 use App\Exceptions\InvalidAttendance;
 use App\Models\AttendancePoint;
 use App\Models\AttendanceRecord;
@@ -18,6 +19,7 @@ use App\Services\AttendancePointLifecycleService;
 use App\Services\AttendancePointTokenService;
 use App\Services\AttendanceService;
 use App\Services\TenantManager;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -34,10 +36,12 @@ class AttendancePointLifecycleAndFreeAttendanceTest extends TestCase
     {
         parent::setUp();
         config(['database.connections.tenant' => ['driver' => 'sqlite', 'database' => null, 'prefix' => '', 'foreign_key_constraints' => true]]);
+        Carbon::setTestNow('2026-07-13 10:00:00');
     }
 
     protected function tearDown(): void
     {
+        Carbon::setTestNow();
         app(TenantManager::class)->forget();
         foreach ($this->databases as $database) {
             if (file_exists($database)) {
@@ -125,7 +129,8 @@ class AttendancePointLifecycleAndFreeAttendanceTest extends TestCase
 
         $end = $this->free($context, 'end', 43.843, 10.5079, 10);
         $this->assertSame('end', $end->type);
-        $this->assertSame('in_progress', $context['intervention']->refresh()->status->value);
+        $this->assertSame('completed', $context['intervention']->refresh()->status->value);
+        $this->assertNotNull($context['intervention']->actual_end);
     }
 
     public function test_free_attendance_rejects_invalid_sequence_and_unassigned_operator(): void
@@ -196,6 +201,11 @@ class AttendancePointLifecycleAndFreeAttendanceTest extends TestCase
         $context = $this->context('free-endpoint');
         app(TenantManager::class)->forget();
         auth()->forgetGuards();
+        $deviceToken = str_repeat('f', 64);
+
+        $this->actingAs($context['user'], 'tenant_web')->postJson("/t/{$context['tenant']->slug}/operatore/offline-data/sync", [
+            'device_token' => $deviceToken,
+        ])->assertOk();
 
         $this->actingAs($context['user'], 'tenant_web')->postJson("/t/{$context['tenant']->slug}/operatore/timbratura-libera", [
             'intervention_public_id' => $context['intervention']->public_id,
@@ -203,10 +213,36 @@ class AttendancePointLifecycleAndFreeAttendanceTest extends TestCase
             'latitude' => 43.843,
             'longitude' => 10.5079,
             'accuracy' => 10,
-        ])->assertOk()->assertJsonPath('record.attendance_method', 'free')->assertJsonPath('record.origin', 'online');
+            'device_token' => $deviceToken,
+        ])->assertOk()
+            ->assertJsonPath('message', 'Intervento iniziato con timbratura libera.')
+            ->assertJsonPath('record.type', 'start')
+            ->assertJsonPath('record.attendance_method', 'free')
+            ->assertJsonPath('record.origin', 'online');
 
         app(TenantManager::class)->initialize($context['tenant']);
-        $this->assertSame(AttendanceMethod::Free, AttendanceRecord::query()->sole()->method);
+        $record = AttendanceRecord::query()->sole();
+        $intervention = $context['intervention']->refresh();
+        $this->assertSame(AttendanceMethod::Free, $record->method);
+        $this->assertSame('start', $record->type);
+        $this->assertSame(InterventionStatus::InProgress, $intervention->status);
+        $this->assertNotNull($intervention->actual_start);
+
+        app(TenantManager::class)->forget();
+        Carbon::setTestNow(now()->addMinutes(30));
+        $this->actingAs($context['user'], 'tenant_web')->postJson("/t/{$context['tenant']->slug}/operatore/timbratura-libera", [
+            'intervention_public_id' => $context['intervention']->public_id,
+            'type' => 'end',
+            'latitude' => 43.843,
+            'longitude' => 10.5079,
+            'accuracy' => 10,
+            'device_token' => $deviceToken,
+        ])->assertOk()
+            ->assertJsonPath('intervention.status', 'completed')
+            ->assertJsonPath('record.duration_seconds', 1800)
+            ->assertJsonPath('record.duration_minutes', 30);
+
+        $this->get("/t/{$context['tenant']->slug}/operatore")->assertOk()->assertSee('Completati')->assertSee('Durata personale: 00:30:00');
     }
 
     public function test_inactive_points_are_excluded_from_the_operator_offline_dataset(): void
@@ -244,11 +280,15 @@ class AttendancePointLifecycleAndFreeAttendanceTest extends TestCase
     {
         $first = $this->context('free-isolation-a');
         $this->free($first, 'start', 43.843, 10.5079, 10);
-        $this->assertSame(1, AttendanceRecord::count());
+        Carbon::setTestNow(now()->addHour());
+        $this->free($first, 'end', 43.843, 10.5079, 10);
+        $this->assertSame(2, AttendanceRecord::count());
+        $this->assertSame(3600, $first['intervention']->refresh()->total_operator_seconds);
         app(TenantManager::class)->forget();
 
-        $this->context('free-isolation-b');
+        $second = $this->context('free-isolation-b');
         $this->assertSame(0, AttendanceRecord::count());
+        $this->assertSame(0, $second['intervention']->refresh()->total_operator_seconds);
     }
 
     private function context(string $slug): array

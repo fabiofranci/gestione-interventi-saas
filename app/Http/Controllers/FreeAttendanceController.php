@@ -44,14 +44,24 @@ class FreeAttendanceController extends Controller
             return response()->json(['message' => $exception->getMessage()], 422);
         }
 
+        $intervention->refresh();
+
         return response()->json([
             'message' => $record->type === 'start' ? 'Intervento iniziato con timbratura libera.' : 'Intervento terminato con timbratura libera.',
+            'intervention' => [
+                'status' => $intervention->status->value,
+                'status_label' => $intervention->status->label(),
+            ],
             'record' => [
                 'public_id' => $record->public_id,
                 'type' => $record->type,
                 'attendance_method' => $record->method->value,
                 'origin' => $record->origin,
                 'status' => $record->status,
+                'started_at' => $record->started_at?->toIso8601String(),
+                'ended_at' => $record->ended_at?->toIso8601String(),
+                'duration_seconds' => $record->duration_seconds,
+                'duration_minutes' => $record->duration_minutes,
                 'distance_from_site' => $record->distance_from_site !== null ? (float) $record->distance_from_site : null,
                 'accuracy' => $record->accuracy !== null ? (float) $record->accuracy : null,
                 'anomaly_codes' => $record->anomaly_codes ?? [],

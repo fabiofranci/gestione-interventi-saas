@@ -125,20 +125,29 @@ class OperatorOfflineDataTest extends TestCase
         }
         $this->assertStringContainsString('DB_VERSION = 2', $javascript);
         $this->assertStringContainsString('pending_attendance_events', $javascript);
+        $this->assertStringContainsString('content-type', $javascript);
+        $this->assertStringContainsString('Sessione scaduta. Accedi nuovamente online.', $javascript);
         $this->assertStringNotContainsString('watchPosition', $javascript);
         $this->assertStringContainsString("url.pathname.includes('/offline-data')", $worker);
         $this->assertStringContainsString("url.pathname.includes('/admin')", $worker);
     }
 
-    public function test_operator_home_hides_technical_sync_details_until_action_is_required(): void
+    public function test_operator_home_prioritizes_work_and_only_shows_offline_details_when_needed(): void
     {
         $blade = file_get_contents(resource_path('views/operator/home.blade.php'));
 
         $this->assertStringNotContainsString('Dati disponibili offline', $blade);
         $this->assertStringNotContainsString('Ultimo accesso online', $blade);
         $this->assertStringNotContainsString('Ultima sincronizzazione', $blade);
-        $this->assertStringContainsString('id="offline-queue-card" class="card" hidden', $blade);
+        $this->assertStringContainsString('id="offline-status-panel" class="card card--warning" hidden', $blade);
+        $this->assertStringContainsString('id="offline-queue-card" class="card card--warning" hidden', $blade);
+        $this->assertStringContainsString('Intervento corrente', $blade);
+        $this->assertStringContainsString('Prossimo intervento', $blade);
+        $this->assertStringContainsString('Timbratura libera', $blade);
         $this->assertStringContainsString("Intl.DateTimeFormat('it-IT'", $blade);
+        $this->assertStringContainsString('id="free-message"', $blade);
+        $this->assertStringContainsString('Seleziona prima l’intervento da iniziare o terminare.', $blade);
+        $this->assertStringNotContainsString('id="free-submit" class="btn" type="button" disabled', $blade);
     }
 
     private function tenantData(string $slug): array

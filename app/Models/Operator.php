@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable(['public_id', 'tenant_user_id', 'name', 'email', 'phone', 'fiscal_code', 'employee_code', 'active', 'notes'])]
@@ -34,6 +35,11 @@ class Operator extends Model
         return $this->belongsToMany(Intervention::class, 'intervention_operator')->withPivot(['role', 'is_leader', 'assigned_at', 'notes'])->withTimestamps();
     }
 
+    public function defaultRecurringSeries(): BelongsToMany
+    {
+        return $this->belongsToMany(RecurringInterventionSeries::class, 'recurring_intervention_operator')->withPivot(['role', 'is_leader'])->withTimestamps();
+    }
+
     public function hasInterventionAssignment(Intervention $intervention): bool
     {
         return $intervention->operator_id === $this->id || $this->teamInterventions()->whereKey($intervention->id)->exists();
@@ -47,6 +53,11 @@ class Operator extends Model
     public function devices(): HasMany
     {
         return $this->hasMany(OperatorDevice::class);
+    }
+
+    public function attachments(): MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'attachable');
     }
 
     public function scopeActive(Builder $query): Builder
