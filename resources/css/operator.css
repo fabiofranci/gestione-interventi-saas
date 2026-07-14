@@ -41,6 +41,8 @@ a { color: var(--gi-primary-dark); }
 .header-menu summary::-webkit-details-marker { display: none; }
 .header-menu__panel { position: absolute; top: 64px; right: 12px; width: min(260px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--gi-border); border-radius: 16px; background: var(--gi-surface); box-shadow: var(--gi-shadow); }
 .header-menu__panel p { margin: 0 0 10px; }
+.header-menu__link { display: block; min-height: 44px; padding: 11px 8px; margin-bottom: 8px; border-radius: 10px; font-weight: 700; text-decoration: none; }
+.header-menu__link:hover { background: #eff6ff; }
 
 .app-main { width: 100%; max-width: 760px; margin: auto; padding: 18px 16px calc(96px + env(safe-area-inset-bottom)); }
 .page-intro { margin: 0 0 16px; }
@@ -108,6 +110,21 @@ label { display: inline-block; font-weight: 700; }
 .auth-card__tenant { margin: 0 0 24px; color: var(--gi-primary-dark); font-weight: 750; }
 
 .offline-brand { width: min(270px, 80vw); height: auto; margin-bottom: 24px; }
+.update-banner { display: flex; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 15px; margin-bottom: 14px; align-items: center; gap: 12px; background: #eff6ff; color: var(--gi-primary-dark); font-weight: 700; }
+.update-banner .btn { width: auto; min-height: 42px; padding: 8px 14px; margin-left: auto; white-space: nowrap; }
+.install-card .btn { margin: 14px 0; }
+.install-guide { padding: 14px; border-radius: 14px; margin: 14px 0; background: #eff6ff; }
+.install-guide h3 { margin-bottom: 8px; }
+.install-guide ol { padding-left: 22px; margin: 0; line-height: 1.65; }
+.pwa-status { margin-top: 15px; border-top: 1px solid var(--gi-border); }
+.pwa-status summary { min-height: 48px; padding: 14px 0 8px; font-weight: 750; cursor: pointer; }
+.pwa-status__grid { display: grid; margin: 8px 0 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pwa-status__grid div { min-width: 0; padding: 11px; border-radius: 12px; background: var(--gi-background); }
+.pwa-status__grid dt { color: var(--gi-muted); font-size: .76rem; }
+.pwa-status__grid dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 700; }
+.offline-overview { margin-top: 18px; text-align: left; }
+.offline-overview ul { padding: 0; margin: 12px 0; list-style: none; }
+.offline-overview li { padding: 11px 0; border-top: 1px solid var(--gi-border); line-height: 1.45; }
 
 @media (min-width: 700px) {
     .app-main { padding-top: 28px; }
@@ -125,6 +142,9 @@ label { display: inline-block; font-weight: 700; }
     .actions, .attendance-actions { grid-template-columns: 1fr; }
     .attendance-actions .btn:last-child { grid-column: auto; }
     .bottom-nav a { font-size: .64rem; }
+    .update-banner { align-items: stretch; flex-direction: column; }
+    .update-banner .btn { width: 100%; margin-left: 0; }
+    .pwa-status__grid { grid-template-columns: 1fr; }
 }
 
 @media (orientation: landscape) and (max-height: 520px) {

@@ -55,20 +55,23 @@ class OperatorPwaBrandingTest extends TestCase
         [$tenant] = $this->tenantData('pwa-manifest', 'Tenant Manifest');
         app(TenantManager::class)->forget();
 
-        $response = $this->get("/t/{$tenant->slug}/manifest.webmanifest")
+        $response = $this->get("/t/{$tenant->slug}/operatore/manifest.webmanifest")
             ->assertOk()
             ->assertHeader('Content-Type', 'application/manifest+json');
 
         $response
-            ->assertJsonPath('name', 'Gestione Interventi')
-            ->assertJsonPath('short_name', 'Interventi')
+            ->assertJsonPath('name', 'Gestione Interventi – Tenant Manifest')
+            ->assertJsonPath('short_name', 'Tenant Manifest')
             ->assertJsonPath('display', 'standalone')
-            ->assertJsonPath('orientation', 'portrait-primary')
+            ->assertJsonPath('orientation', 'portrait')
+            ->assertJsonPath('id', "/t/{$tenant->slug}/operatore")
             ->assertJsonPath('start_url', "/t/{$tenant->slug}/operatore")
-            ->assertJsonPath('scope', "/t/{$tenant->slug}/")
+            ->assertJsonPath('scope', "/t/{$tenant->slug}/operatore")
             ->assertJsonCount(4, 'icons');
 
-        $this->get('/t/tenant-inesistente/manifest.webmanifest')->assertNotFound();
+        $this->get("/t/{$tenant->slug}/manifest.webmanifest")
+            ->assertRedirect("/t/{$tenant->slug}/operatore/manifest.webmanifest");
+        $this->get('/t/tenant-inesistente/operatore/manifest.webmanifest')->assertNotFound();
     }
 
     public function test_authenticated_operator_sees_branded_dashboard_for_the_right_tenant(): void
@@ -91,7 +94,8 @@ class OperatorPwaBrandingTest extends TestCase
             ->assertSee('Leggi NFC')
             ->assertSee('Scansiona QR')
             ->assertSee('Timbratura libera')
-            ->assertSee("/t/{$tenant->slug}/manifest.webmanifest", false)
+            ->assertSee("/t/{$tenant->slug}/operatore/manifest.webmanifest", false)
+            ->assertSee('Installa app')
             ->assertDontSee('Modo Service');
     }
 
@@ -104,6 +108,10 @@ class OperatorPwaBrandingTest extends TestCase
             'pwa-512.png' => [512, 512],
             'pwa-maskable-192.png' => [192, 192],
             'pwa-maskable-512.png' => [512, 512],
+            'icon-192.png' => [192, 192],
+            'icon-512.png' => [512, 512],
+            'icon-maskable-192.png' => [192, 192],
+            'icon-maskable-512.png' => [512, 512],
         ];
 
         foreach ($icons as $file => $expectedSize) {
@@ -127,15 +135,70 @@ class OperatorPwaBrandingTest extends TestCase
         $this->get('/offline')
             ->assertOk()
             ->assertSee('Connessione assente')
-            ->assertSee('/images/brand/logo.svg', false);
+            ->assertSee('/images/brand/logo.svg', false)
+            ->assertDontSee('csrf-token');
 
-        $this->assertStringContainsString("const CACHE = 'gi-static-v3'", $worker);
+        $this->assertStringContainsString('const cachePrefix = `gi-operator-${tenant}-`', $worker);
+        $this->assertStringContainsString('key.startsWith(cachePrefix) && key !== cacheName', $worker);
+        $this->assertStringContainsString("event.data?.type === 'SKIP_WAITING'", $worker);
         $this->assertStringContainsString('/images/brand/logo.svg', $worker);
-        $this->assertStringContainsString('/images/brand/pwa-512.png', $worker);
-        $this->assertStringContainsString("manifest['resources/css/operator.css']", $worker);
+        $this->assertStringContainsString('/images/brand/icon-512.png', $worker);
+        $this->assertStringContainsString("'resources/js/operator-pwa.js'", $worker);
         $this->assertStringContainsString('/build/fonts-manifest.json', $worker);
+        $this->assertStringContainsString("url.pathname.includes('/offline-data')", $worker);
+        $this->assertStringContainsString('caches.open(cacheName)', $worker);
+        $this->assertStringNotContainsString("caches.match('/offline')", $worker);
         $this->assertStringNotContainsString('indexedDB.deleteDatabase', $worker);
         $this->assertStringNotContainsString('pending_attendance_events', $worker);
+    }
+
+    public function test_pwa_install_and_update_management_is_operator_only(): void
+    {
+        $javascript = file_get_contents(resource_path('js/operator-pwa.js'));
+
+        foreach (['beforeinstallprompt', 'appinstalled', 'display-mode: standalone', 'navigator.standalone', 'userChoice', 'getRegistrations', 'unregister', 'updatefound', 'controllerchange', 'SKIP_WAITING'] as $feature) {
+            $this->assertStringContainsString($feature, $javascript);
+        }
+
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertDontSee('operator-pwa.js', false)
+            ->assertDontSee('/operatore/manifest.webmanifest', false);
+    }
+
+    public function test_service_worker_is_publicly_accessible_with_the_required_scope_header(): void
+    {
+        $this->get('/service-worker.js')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/javascript')
+            ->assertHeader('Service-Worker-Allowed', '/');
+    }
+
+    public function test_manifest_and_cache_identity_are_isolated_between_tenants(): void
+    {
+        [$first] = $this->tenantData('tenant-primo', 'Tenant Primo');
+        app(TenantManager::class)->forget();
+        [$second] = $this->tenantData('tenant-secondo', 'Tenant Secondo');
+        app(TenantManager::class)->forget();
+
+        $firstManifest = $this->get("/t/{$first->slug}/operatore/manifest.webmanifest")->assertOk()->json();
+        $secondManifest = $this->get("/t/{$second->slug}/operatore/manifest.webmanifest")->assertOk()->json();
+
+        $this->assertNotSame($firstManifest['id'], $secondManifest['id']);
+        $this->assertNotSame($firstManifest['name'], $secondManifest['name']);
+        $this->assertStringNotContainsString('/admin', $firstManifest['scope']);
+    }
+
+    public function test_inactive_tenant_cannot_receive_an_installable_manifest(): void
+    {
+        Tenant::create([
+            'name' => 'Tenant Inattivo',
+            'slug' => 'tenant-inattivo',
+            'database_name' => 'not-used',
+            'status' => 'suspended',
+        ]);
+
+        $this->get('/t/tenant-inattivo/operatore/manifest.webmanifest')->assertNotFound();
     }
 
     private function tenantData(string $slug, string $name): array

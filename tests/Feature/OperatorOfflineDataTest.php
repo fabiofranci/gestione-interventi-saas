@@ -72,7 +72,7 @@ class OperatorOfflineDataTest extends TestCase
 
         $response = $this->actingAs($user, 'tenant_web')->postJson("/t/{$tenant->slug}/operatore/offline-data/sync", ['device_token' => str_repeat('b', 64)])->assertOk();
 
-        $response->assertJsonPath('profile.tenant', $tenant->slug)->assertJsonCount(3, 'interventions')->assertJsonCount(1, 'sites')->assertJsonCount(1, 'attendance_points')->assertJsonCount(2, 'credentials');
+        $response->assertJsonPath('profile.tenant', $tenant->slug)->assertJsonPath('profile.tenant_name', $tenant->name)->assertJsonCount(3, 'interventions')->assertJsonCount(1, 'sites')->assertJsonCount(1, 'attendance_points')->assertJsonCount(2, 'credentials');
         $ids = collect($response->json('interventions'))->pluck('public_id');
         $this->assertEqualsCanonicalizing([$today->public_id, $tomorrow->public_id, $inProgress->public_id], $ids->all());
         $this->assertStringNotContainsString($rawNfc, $response->content());
@@ -125,6 +125,9 @@ class OperatorOfflineDataTest extends TestCase
         }
         $this->assertStringContainsString('DB_VERSION = 2', $javascript);
         $this->assertStringContainsString('pending_attendance_events', $javascript);
+        $this->assertStringContainsString('function offlineOverview', $javascript);
+        $this->assertStringNotContainsString('indexedDB', $worker);
+        $this->assertStringNotContainsString('pending_attendance_events', $worker);
         $this->assertStringContainsString('content-type', $javascript);
         $this->assertStringContainsString('Sessione scaduta. Accedi nuovamente online.', $javascript);
         $this->assertStringNotContainsString('watchPosition', $javascript);

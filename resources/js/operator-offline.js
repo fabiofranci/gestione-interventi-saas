@@ -20,6 +20,36 @@ export async function replaceOfflineDataset(raw) {
 }
 export async function clearOfflineData() { const database = await openDatabase(); try { await new Promise((resolve, reject) => { const transaction = database.transaction(STORES, 'readwrite'); STORES.forEach(store => transaction.objectStore(store).clear()); transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error); }); } finally { database.close(); } }
 export async function offlineStatus() { const [profile] = await readAll('offline_profile'); const [authorization] = await readAll('offline_authorization'); const [metadata] = await readAll('sync_metadata'); return { profile, authorization, metadata, expired: !authorization || Date.parse(authorization.expires_at) <= Date.now() }; }
+export async function offlineOverview() {
+    const [status, interventions, sites, pending] = await Promise.all([
+        offlineStatus(),
+        readAll('offline_interventions'),
+        readAll('offline_sites'),
+        listPendingAttendanceEvents(),
+    ]);
+    const sitesById = new Map(sites.map(site => [site.public_id, site]));
+
+    return {
+        available: Boolean(status.profile),
+        profile: status.profile ? { name: status.profile.name, tenant: status.profile.tenant_name ?? status.profile.tenant } : null,
+        expired: status.expired,
+        valid_until: status.authorization?.expires_at ?? null,
+        synced_at: status.metadata?.synced_at_client ?? null,
+        pending_count: pending.length,
+        interventions: interventions.map(intervention => {
+            const site = sitesById.get(intervention.site_public_id);
+
+            return {
+                title: intervention.title,
+                status: intervention.status,
+                scheduled_start: intervention.scheduled_start,
+                scheduled_end: intervention.scheduled_end,
+                site_name: site?.name ?? '',
+                site_address: site?.address ?? '',
+            };
+        }),
+    };
+}
 export async function findCompatibleInterventions(sitePublicId) { return (await readAll('offline_interventions')).filter(item => item.site_public_id === sitePublicId && ['scheduled', 'in_progress'].includes(item.status)); }
 export async function resolveOfflineCredential(payload) { const parsed = parseCredentialPayload(payload); if (!parsed) return { found: false, reason: 'invalid_payload' }; const hash = await hashCredentialCode(parsed.code); const credential = (await readAll('offline_credentials')).find(item => item.type === parsed.type && item.hash === hash && item.active); if (!credential) return { found: false, reason: 'unknown_credential' }; const point = (await readAll('offline_attendance_points')).find(item => item.public_id === credential.attendance_point_public_id && item.active); const site = (await readAll('offline_sites')).find(item => item.public_id === credential.site_public_id); if (!point || !site) return { found: false, reason: 'inactive_or_missing' }; const status = await offlineStatus(); return { found: true, type: parsed.type, credential, point, site, interventions: await findCompatibleInterventions(site.public_id), stale: status.expired, metadata: status.metadata }; }
 export function haversineDistanceMeters(aLat, aLon, bLat, bLon) { const radians = value => value * Math.PI / 180, earth = 6371000, dLat = radians(bLat - aLat), dLon = radians(bLon - aLon), value = Math.sin(dLat / 2) ** 2 + Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLon / 2) ** 2; return 2 * earth * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value)); }
@@ -48,4 +78,4 @@ export async function applySyncResults(results) { const database = await openDat
 export async function synchronizePendingAttendance(endpoint, csrf) { const batch = await buildSyncBatch(); if (!batch.events.length) return []; const response = await fetch(endpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify(batch), cache: 'no-store' }); const data = await jsonResponse(response, 'Sincronizzazione timbrature non riuscita.'); if (!response.ok) throw new Error(response.status >= 500 ? 'Sincronizzazione timbrature non riuscita per un errore server.' : (data.message || 'Sincronizzazione timbrature non riuscita.')); await applySyncResults(data.results); return data.results; }
 export async function synchronizeOfflineData(endpoint, csrf) { const response = await fetch(endpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ device_token: deviceToken() }), cache: 'no-store' }); const data = await jsonResponse(response, 'Sincronizzazione non riuscita.'); if (!response.ok) throw new Error(response.status >= 500 ? 'Sincronizzazione non riuscita per un errore server.' : (data.message || 'Sincronizzazione non riuscita.')); await replaceOfflineDataset(data); return data; }
 
-window.GIOffline = { parseCredentialPayload, extractCredentialCode, hashCredentialCode, resolveOfflineCredential, findCompatibleInterventions, haversineDistanceMeters, replaceOfflineDataset, clearOfflineData, offlineStatus, synchronizeOfflineData, deviceToken, enqueuePendingAttendanceEvent, listPendingAttendanceEvents, updatePendingEventStatus, getPendingEventsForIntervention, deriveLocalInterventionState, canCreateOfflineStart, canCreateOfflineEnd, validateLocalSequence, freeAttendanceContext, buildSyncBatch, applySyncResults, synchronizePendingAttendance };
+window.GIOffline = { parseCredentialPayload, extractCredentialCode, hashCredentialCode, resolveOfflineCredential, findCompatibleInterventions, haversineDistanceMeters, replaceOfflineDataset, clearOfflineData, offlineStatus, offlineOverview, synchronizeOfflineData, deviceToken, enqueuePendingAttendanceEvent, listPendingAttendanceEvents, updatePendingEventStatus, getPendingEventsForIntervention, deriveLocalInterventionState, canCreateOfflineStart, canCreateOfflineEnd, validateLocalSequence, freeAttendanceContext, buildSyncBatch, applySyncResults, synchronizePendingAttendance };

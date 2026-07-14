@@ -32,7 +32,7 @@ L'inizializzazione tenant deve precedere sessione, autenticazione `tenant_web`, 
 - Pannello tenant: `/t/{tenant}/admin`
 - Login operatore: `/t/{tenant}/operatore/login`
 - PWA operatore: `/t/{tenant}/operatore`
-- Manifest PWA tenant-aware: `/t/{tenant}/manifest.webmanifest`
+- Manifest PWA tenant-aware: `/t/{tenant}/operatore/manifest.webmanifest`
 
 Nel pannello tenant le sezioni operative sono presentate con etichette rivolte al cliente: **Utenti e accessi**, **Punti di timbratura**, **Scansioni NFC/QR** e **Timbrature**.
 
@@ -44,7 +44,7 @@ Nel pannello tenant le sezioni operative sono presentate con etichette rivolte a
 - interventi ricorrenti settimanali con squadra predefinita, anteprima, generazione idempotente ed eccezioni per singola occorrenza;
 - geocodifica Nominatim/OpenStreetMap e mappa Leaflet con asset locali;
 - allegati privati tenant-aware per cantieri e operatori, informazioni operative, scadenze e audit;
-- identità visiva PWA basata su asset locali Gestione Interventi, manifest tenant-aware, icone normali/maskable e shell offline versionata;
+- identità visiva PWA basata su asset locali Gestione Interventi, manifest tenant-aware, icone normali/maskable, installazione guidata e shell offline versionata;
 - credenziali NFC e QR indipendenti nel formato versionato `GI1`, validate tramite hash e ristampabili dal ciphertext Laravel protetto da `APP_KEY`;
 - QR locali SVG/PNG e targhetta A5 con cantiere, indirizzo, punto, QR e NFC;
 - PWA con lettura NFC, scanner QR interno e fallback manuale;
@@ -57,6 +57,8 @@ Nel pannello tenant le sezioni operative sono presentate con etichette rivolte a
 ## Esperienza PWA e timestamp
 
 Il dataset offline viene sincronizzato automaticamente e senza mostrare informazioni tecniche durante l'uso normale. La scheda **Timbrature da sincronizzare** appare solo in presenza di eventi locali che richiedono invio o attenzione.
+
+Ogni tenant ha `id`, `start_url`, scope e cache del service worker separati. La cache contiene soltanto asset locali della shell; contenuti autenticati, API, login, token e dati operativi restano esclusi. L'installazione è proposta dal browser su Android/desktop, mentre su iPhone e iPad la PWA mostra la procedura Safari **Condividi → Aggiungi alla schermata Home**. Gli aggiornamenti pronti vengono applicati soltanto dopo conferma dell'operatore.
 
 I timestamp autorevoli e di audit restano memorizzati in UTC. Quando la PWA mostra un orario locale, lo formatta nel fuso del dispositivo senza alterare il valore originale.
 

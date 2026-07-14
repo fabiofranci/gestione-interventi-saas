@@ -11,35 +11,50 @@ use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\OperatorCredentialController;
 use App\Http\Controllers\OperatorOfflineDataController;
 use App\Http\Controllers\SiteGeocodingController;
+use App\Services\TenantManager;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 Route::get('/', function () {
     return view('welcome');
 });
 
 Route::prefix('t/{tenant}')->middleware(['tenant', 'tenant.session'])->group(function (): void {
-    Route::get('manifest.webmanifest', function (string $tenant) {
+    Route::get('operatore/manifest.webmanifest', function (string $tenant) {
+        $currentTenant = app(TenantManager::class)->current();
+        abort_unless($currentTenant?->slug === $tenant, 404);
+
+        $operatorUrl = "/t/{$currentTenant->slug}/operatore";
+
         return response()->json([
-            'name' => 'Gestione Interventi',
-            'short_name' => 'Interventi',
+            'name' => "Gestione Interventi – {$currentTenant->name}",
+            'short_name' => Str::limit($currentTenant->name, 20, ''),
             'description' => 'App operatore per interventi, timbrature e operatività sul campo.',
-            'start_url' => "/t/{$tenant}/operatore",
-            'scope' => "/t/{$tenant}/",
+            'id' => $operatorUrl,
+            'start_url' => $operatorUrl,
+            'scope' => $operatorUrl,
             'display' => 'standalone',
-            'orientation' => 'portrait-primary',
+            'display_override' => ['window-controls-overlay', 'standalone', 'minimal-ui'],
+            'orientation' => 'portrait',
             'background_color' => '#F8FAFC',
             'theme_color' => '#2563EB',
             'icons' => [
-                ['src' => '/images/brand/pwa-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
-                ['src' => '/images/brand/pwa-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
-                ['src' => '/images/brand/pwa-maskable-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'maskable'],
-                ['src' => '/images/brand/pwa-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+                ['src' => '/images/brand/icon-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => '/images/brand/icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => '/images/brand/icon-maskable-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'maskable'],
+                ['src' => '/images/brand/icon-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+            ],
+            'shortcuts' => [
+                ['name' => 'Interventi di oggi', 'short_name' => 'Oggi', 'url' => $operatorUrl, 'icons' => [['src' => '/images/brand/icon-192.png', 'sizes' => '192x192']]],
+                ['name' => 'Timbratura', 'short_name' => 'Timbratura', 'url' => "{$operatorUrl}#attendance-actions", 'icons' => [['src' => '/images/brand/icon-192.png', 'sizes' => '192x192']]],
             ],
         ], 200, [
             'Content-Type' => 'application/manifest+json',
             'Cache-Control' => 'private, no-cache',
         ]);
     })->name('operator.manifest');
+    Route::get('manifest.webmanifest', fn (string $tenant) => redirect()->route('operator.manifest', ['tenant' => $tenant]))
+        ->name('operator.manifest.legacy');
     Route::get('operatore/login', [OperatorAuthController::class, 'create'])->name('operator.login');
     Route::post('operatore/login', [OperatorAuthController::class, 'store'])->middleware('throttle:10,1')->name('operator.login.store');
     Route::get('timbra/{type}/{token}', [AttendanceController::class, 'showCredential'])->where('type', 'nfc|qr')->middleware('throttle:60,1')->name('attendance.credential.show');

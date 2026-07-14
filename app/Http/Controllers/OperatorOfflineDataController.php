@@ -10,12 +10,13 @@ use App\Models\Intervention;
 use App\Models\Operator;
 use App\Services\OfflineAuthorizationService;
 use App\Services\OperatorDeviceService;
+use App\Services\TenantManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class OperatorOfflineDataController extends Controller
 {
-    public function __invoke(Request $request, string $tenant, OperatorDeviceService $devices, OfflineAuthorizationService $authorizations): JsonResponse
+    public function __invoke(Request $request, string $tenant, OperatorDeviceService $devices, OfflineAuthorizationService $authorizations, TenantManager $tenantManager): JsonResponse
     {
         $operator = $request->user('tenant_web')?->operator;
         abort_unless($operator?->active, 403, 'Operatore attivo obbligatorio.');
@@ -39,7 +40,7 @@ class OperatorOfflineDataController extends Controller
 
         return response()->json([
             'dataset_version' => 1,
-            'profile' => ['operator_public_id' => $operator->public_id, 'name' => $operator->name, 'tenant' => $tenant, 'device_public_id' => $device->public_id, 'last_online_authenticated_at' => $device->last_online_authenticated_at?->toIso8601String(), 'server_time' => now()->toIso8601String(), 'timezone' => config('app.timezone')],
+            'profile' => ['operator_public_id' => $operator->public_id, 'name' => $operator->name, 'tenant' => $tenant, 'tenant_name' => $tenantManager->current()?->name, 'device_public_id' => $device->public_id, 'last_online_authenticated_at' => $device->last_online_authenticated_at?->toIso8601String(), 'server_time' => now()->toIso8601String(), 'timezone' => config('app.timezone')],
             'authorization' => ['token' => $authorization['token'], 'expires_at' => $authorization['expires_at']],
             'interventions' => $interventions->map(function (Intervention $item) use ($operator): array {
                 $leader = $item->teamLeader() ?? $item->operator;

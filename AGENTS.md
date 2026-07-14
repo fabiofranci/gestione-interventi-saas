@@ -179,7 +179,11 @@ La web app operatore è Blade mobile-first, separata da Filament e ottimizzata p
 
 La PWA comprende manifest, service worker, IndexedDB, stato online/offline, lettore NFC interno e scanner QR interno. Il service worker non deve inventare risposte di login o timbratura: gli eventi offline vengono accodati esplicitamente in IndexedDB e validati dal server alla sincronizzazione.
 
-L'identità visiva della PWA usa gli asset locali ufficiali in `public/images/brand`, la palette centralizzata in `resources/css/operator.css` e un manifest tenant-aware in `/t/{tenant}/manifest.webmanifest`. Il service worker può aggiornare esclusivamente la propria Cache Storage statica: non deve eliminare IndexedDB o eventi di timbratura pending.
+L'identità visiva della PWA usa gli asset locali ufficiali in `public/images/brand`, la palette centralizzata in `resources/css/operator.css` e un manifest tenant-aware in `/t/{tenant}/operatore/manifest.webmanifest`. Nome, `id`, `start_url` e `scope` sono specifici del tenant; lo scope è limitato all'area operatore e non include mai `/admin`.
+
+Il service worker viene registrato esclusivamente dall'area operatore con identità e Cache Storage separate per tenant (`gi-operator-{tenant}-{versione}`). Può memorizzare soltanto la shell statica locale e può eliminare esclusivamente versioni precedenti della cache dello stesso tenant. Non deve memorizzare HTML autenticato, login, API, risposte JSON, token, credenziali o dati operativi e non deve eliminare IndexedDB o eventi di timbratura pending.
+
+La pagina operatore espone **Installa app**, la guida manuale iOS, lo stato di supporto/installazione e un avviso esplicito quando una nuova versione è pronta. L'aggiornamento richiede conferma dell'utente e il reload dopo `controllerchange` deve essere protetto da loop. La shell offline può leggere da IndexedDB soltanto il sottoinsieme operativo già autorizzato per mostrare profilo, interventi e numero di eventi pendenti.
 
 La sincronizzazione del dataset operativo avviene automaticamente e senza mostrare dettagli tecnici nella schermata ordinaria. La scheda **Timbrature da sincronizzare** compare soltanto quando esistono eventi locali pendenti, rifiutati o in conflitto. Gli eventuali orari mostrati dalla PWA sono formattati nel fuso locale del dispositivo; i timestamp UTC originali restano conservati per audit e sincronizzazione.
 
